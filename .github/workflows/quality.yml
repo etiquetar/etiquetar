@@ -1,0 +1,108 @@
+name: Quality
+
+# Runs on every pull request update. All quality checks live here; publishing
+# is handled by publish.yml after the PR is merged. Formatting fixes are
+# committed to the PR's own branch, so they stay in the same PR.
+
+on:
+    pull_request:
+        types: [opened, synchronize, reopened]
+    workflow_dispatch:
+
+concurrency:
+    group: quality-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+    quality:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write # push formatting commits to the PR branch
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v6
+              with:
+                  # PR runs use the PR branch so the formatting commit updates
+                  # the open PR instead of creating a detached HEAD commit.
+                  ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || github.sha }}
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Format
+              run: npm run format
+
+            - name: Record files changed by formatting
+              run: git diff --name-only -z > /tmp/format-changes
+
+            - name: Lint
+              run: npm run lint
+
+            - name: Typecheck
+              run: npm run typecheck
+
+            - name: Test
+              run: npm test
+
+            - name: Build
+              run: npm run build
+
+            - name: Validate package
+              run: npm run publint
+
+            - name: Inspect package contents
+              run: npm pack --dry-run
+
+            - name: Commit formatting changes to the open PR
+              if: github.event_name == 'pull_request'
+              env:
+                  PR_NUMBER: ${{ github.event.pull_request.number }}
+                  PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+                  PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+                  REPO: ${{ github.repository }}
+              run: |
+                  set -euo pipefail
+                  if [ "$PR_REPO" != "$REPO" ]; then
+                    echo "Pull request comes from a fork; GITHUB_TOKEN cannot push to it."
+                    echo "Run npm run format locally and push to the PR branch instead."
+                    exit 0
+                  fi
+
+                  # Only paths touched by `npm run format` may be committed;
+                  # later steps must not leak their changes into this commit.
+                  mapfile -d '' -t files < /tmp/format-changes
+                  if [ "${#files[@]}" -eq 0 ] || git diff --quiet -- "${files[@]}"; then
+                    echo "No formatting changes to commit."
+                    exit 0
+                  fi
+
+                  # Defensive loop guard: the bot's own formatting commit must
+                  # never be followed by another one from the synchronize run.
+                  if [ "$(git log -1 --format='%an')" = "github-actions[bot]" ] &&
+                     [ "$(git log -1 --format='%s')" = "style: apply automated formatting" ]; then
+                    echo "Last commit is already an automated formatting commit; skipping."
+                    exit 0
+                  fi
+
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add -u -- "${files[@]}"
+                  if git diff --cached --quiet; then
+                    echo "No tracked formatting changes to commit."
+                    exit 0
+                  fi
+                  git commit -m "style: apply automated formatting"
+
+                  # This push updates the same PR and triggers one more
+                  # synchronize run. The formatter is idempotent, so that run
+                  # finds no changes and stops without another commit.
+                  git push origin "HEAD:refs/heads/$PR_BRANCH"
+                  echo "Formatting commit pushed to PR #$PR_NUMBER ($PR_BRANCH)."

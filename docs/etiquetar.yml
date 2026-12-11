@@ -1,0 +1,60 @@
+# etiquetar configuration.
+#
+# This section defines how labels and events are interpreted by the automation.
+#
+# Unlike the version section, these settings do not define how a version is formatted. They define when and why a version change or release should happen.
+workflow:
+    # Maps version update types to their corresponding labels.
+    #
+    # These labels indicate the type of version change associated with an issue or pull request.
+
+    # Examples:
+    #   breaking -> Major version update
+    #   feature -> Minor version update
+    #   fix -> Patch version update
+    #
+    # The workflow reads these labels and determines which version update should be applied.
+    label:
+        major: breaking
+        minor: feature
+        patch: fix
+
+    release:
+        strategy: [patch]
+        release_label: release
+
+    # Policies that control how version changes are collected and
+    # how generated versions are represented in.
+    policies:
+        # Defines where the workflow reads version labels from.
+        #
+        # Sources are evaluated as part of the version calculation.
+        #
+        # Available sources:
+        #
+        # - issue:
+        #   Reads version labels from issues closed by the current
+        #   pull request.
+        #   Multiple issues may contribute to the version calculation.
+        #
+        # - pr:
+        #   Reads version labels from the current pull request.
+        #   At most one version label is expected from this source.
+        #
+        # The order of the sources defines their evaluation order.
+        sources:
+            - pr
+
+        # Determines whether a pull request can proceed without
+        # a version update label.
+        #
+        # false:
+        #   A missing version update causes the PR validation workflow
+        #   to fail.
+        #
+        # true:
+        #   A pull request may proceed without a version update.
+        #
+        # This is useful when every pull request is expected to declare
+        # whether it changes the project's version.
+        allow_no_version_change: false

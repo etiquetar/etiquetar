@@ -1,0 +1,60 @@
+{
+    "name": "@etiquetar/etiquetar",
+    "version": "0.0.0",
+    "description": "Label-based versioning and release automation for GitHub repositories.",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/etiquetar/etiquetar.git"
+    },
+    "type": "module",
+    "main": "./dist/index.mjs",
+    "types": "./dist/index.d.mts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.mts",
+            "import": "./dist/index.mjs"
+        }
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "dev": "tsdown src/index.ts --format esm --dts --watch",
+        "build": "tsdown src/index.ts --format esm --dts",
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run --passWithNoTests",
+        "test:watch": "vitest",
+        "test:coverage": "vitest run --coverage",
+        "format": "biome format --write .",
+        "format:check": "biome format .",
+        "lint": "biome lint .",
+        "lint:fix": "biome lint --write .",
+        "standardize": "biome check --write .",
+        "check": "biome ci .",
+        "publint": "publint",
+        "attw": "attw --pack"
+    },
+    "license": "MIT",
+    "devDependencies": {
+        "@arethetypeswrong/cli": "^0.18.5",
+        "@biomejs/biome": "^2.6.10",
+        "@types/node": "^22.20.8",
+        "@vitest/coverage-v8": "^5.1.2",
+        "publint": "^0.3.25",
+        "tsdown": "^0.23.9",
+        "typescript": "^6.0.3",
+        "vitest": "^5.1.2"
+    },
+    "allowScripts": {
+        "esbuild@0.28.2": true
+    },
+    "dependencies": {
+        "@etiquetar/etiquetar-semver": "^1.1.0",
+        "smol-toml": "^1.9.1",
+        "yaml": "^2.9.1",
+        "zod": "^4.6.7"
+    }
+}
