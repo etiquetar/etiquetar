@@ -10,15 +10,21 @@
 
 ## Structure
 
+- A directory under `src/functions/` or `src/types/` is a scope describing one
+  object. Its `index.ts` is that object: it holds the context and the general
+  type — the assembled result — and each sibling file is one part of it, named
+  after the part it defines. Parts never import from their own `index.ts`; the
+  index composes them and re-exports the parts that are public.
 - Every value and rule has one source of truth.
-- Public behavior lives in `src/functions/`, one feature per folder, re-exported
-  from its `index.ts`, then from `src/functions/index.ts` and `src/index.ts`.
+- Public behavior lives in `src/functions/`, one scope per folder, exposed by
+  its `index.ts`, then by `src/functions/index.ts` and `src/index.ts`.
 - Every named function gets its own file with JSDoc, including internal helpers.
   Facilitators that only delegate and state set/get/clear helpers may share a
-  module.
+  module. A scope's assembled object and general type belong in `index.ts`.
 - Types and schemas live in `src/types/` and describe data, not behavior.
   Defaults live in the schemas; never copy them into other files.
-- Tests sit next to the feature they cover: `feature.ts` → `feature.test.ts`.
+- Tests sit next to the feature they cover: `feature.ts` → `feature.test.ts`;
+  the assembled object of a scope is covered by `index.test.ts`.
 
 ## Issues and planning
 

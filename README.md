@@ -78,8 +78,9 @@ npm run publint
 ```
 
 Behavior belongs in `src/functions/`, schemas and types in `src/types/`, with
-each test next to the module it covers. Public behavior is re-exported from
-`src/index.ts`.
+each test next to the module it covers. Within a scope, `index.ts` defines the
+assembled object and its general type and the sibling files define its parts.
+Public behavior is re-exported from `src/index.ts`.
 
 ## Workflows
 
