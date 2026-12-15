@@ -20,8 +20,8 @@ workflow:
         patch: fix
 
     release:
-        strategy: [patch]
-        release_label: release
+        strategy: [label]
+        label: release
 
     # Policies that control how version changes are collected and
     # how generated versions are represented in.

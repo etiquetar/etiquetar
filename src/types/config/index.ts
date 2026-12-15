@@ -15,7 +15,7 @@ export const workflowConfigSchema = z.strictObject({
     label: workflowLabelSchema.default(DEFAULT_LABELS),
     release: releaseConfigSchema.default(() => ({
         strategy: [...DEFAULT_RELEASE.strategy],
-        release_label: DEFAULT_RELEASE.release_label,
+        label: DEFAULT_RELEASE.label,
     })),
     policies: policiesConfigSchema.default(() => ({
         sources: [...DEFAULT_POLICIES.sources],

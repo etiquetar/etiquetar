@@ -48,9 +48,7 @@ describe("workflowConfigSchema", () => {
     it("rejects empty labels and non-string values", () => {
         expect(workflowConfigSchema.safeParse({ label: { patch: "" } }).success).toBe(false);
         expect(workflowConfigSchema.safeParse({ label: { major: 1 } }).success).toBe(false);
-        expect(workflowConfigSchema.safeParse({ release: { release_label: "" } }).success).toBe(
-            false,
-        );
+        expect(workflowConfigSchema.safeParse({ release: { label: "" } }).success).toBe(false);
     });
 
     it("rejects unknown keys in every section", () => {

@@ -10,7 +10,7 @@ workflow:
         patch: "semver:patch"
     release:
         strategy: [label, patch]
-        release_label: "approve"
+        label: "approve"
         formats:
             alpha: "release:alpha"
     policies:
@@ -32,7 +32,7 @@ describe("loadYamlConfig", () => {
             },
             release: {
                 strategy: ["label", "patch"],
-                release_label: "approve",
+                label: "approve",
                 formats: { alpha: "release:alpha" },
             },
             policies: { sources: ["pr", "issue"], allow_no_version_change: true },
