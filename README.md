@@ -8,9 +8,8 @@ formatting and bumping are delegated to
 [`@etiquetar/etiquetar-semver`](https://github.com/etiquetar/etiquetar-semver),
 so this package focuses on the workflow rules around labels and releases.
 
-> **Status:** early development. Configuration is being implemented
-> incrementally, the public API is not stable yet and the package is not
-> published on npm.
+> **Status:** early development. The public API is not stable yet and the
+> package is not published on npm.
 
 ## Configuration
 
@@ -26,7 +25,7 @@ label that triggers it, `release` defines when a release is authorized, and
 | patch | `fix`         |
 
 The other defaults come from the schemas: `release.strategy` is `[patch]`,
-`release.release_label` is `release`, `policies.sources` is `[pr]` and
+`release.label` is `release`, `policies.sources` is `[pr]` and
 `policies.allow_no_version_change` is `false`. `release.formats` is optional
 and has no default: it maps `etiquetar-semver` format names (`alpha`, `beta`,
 `rc`, ...) to the GitHub labels that select those prerelease channels.
@@ -52,6 +51,46 @@ resetConfig(); // reads use the built-in defaults again
 ```
 
 Treat a loaded configuration as read-only.
+
+## Version calculation
+
+`calculateVersion(platform, version, semverConfig)` reads the labels, resolves
+the single allowed change and returns the new version. With no change and
+`allow_no_version_change: false` it throws; with `true` it returns `version`
+unchanged. `policies.sources` is evaluated in order and the first source that
+yields labels wins.
+
+A platform implements `Platform` by providing `getPrLabels()` and
+`getClosingIssueLabels()`. `GithubPlatform` is the GitHub implementation: it
+filters raw labels case-insensitively through `matchConfigLabel` and tags each
+match with its origin.
+
+```ts
+import { parseConfig } from "@etiquetar/etiquetar-semver";
+import {
+    calculateVersion,
+    GithubPlatform,
+    loadYamlConfig,
+    readSemverConfig,
+} from "@etiquetar/etiquetar";
+
+loadYamlConfig(workflowYaml);
+const semverConfig = readSemverConfig("docs/etiquetar-semver.yml");
+const platform = new GithubPlatform(octokit, owner, repo, pullNumber);
+
+const next = await calculateVersion(platform, currentVersion, semverConfig);
+```
+
+Bumps delegate to `etiquetar-semver`'s `nextVersion({ bump })`; releases use
+`nextVersion({ format })`, so `{code}` sequences and named formats come from the
+semver config without any string interpolation here.
+
+## CLI
+
+The published `etiquetar` binary is a GitHub Action entry point. Required
+inputs: `version`, `token`, `config` (the `docs/etiquetar.yml` path) and
+`semver-config` (the semver config file). It sets the `version` output to the
+calculated version and fails the action on error.
 
 ## Installation
 

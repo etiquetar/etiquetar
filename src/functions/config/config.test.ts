@@ -12,7 +12,7 @@ const rawConfig = {
     label: { major: "BREAKING CHANGE", minor: "feature", patch: "fix" },
     release: {
         strategy: ["label", "major"],
-        release_label: "approve",
+        label: "approve",
         formats: { alpha: "release:alpha" },
     },
     policies: { sources: ["issue"], allow_no_version_change: true },

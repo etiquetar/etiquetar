@@ -1,6 +1,6 @@
 {
     "name": "@etiquetar/etiquetar",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Label-based versioning and release automation for GitHub repositories.",
     "repository": {
         "type": "git",
@@ -9,6 +9,9 @@
     "type": "module",
     "main": "./dist/index.mjs",
     "types": "./dist/index.d.mts",
+    "bin": {
+        "etiquetar": "./dist/cli.mjs"
+    },
     "exports": {
         ".": {
             "types": "./dist/index.d.mts",
@@ -22,8 +25,8 @@
         "dist"
     ],
     "scripts": {
-        "dev": "tsdown src/index.ts --format esm --dts --watch",
-        "build": "tsdown src/index.ts --format esm --dts",
+        "dev": "tsdown src/index.ts src/cli.ts --format esm --dts --watch",
+        "build": "tsdown src/index.ts src/cli.ts --format esm --dts",
         "typecheck": "tsc --noEmit",
         "test": "vitest run --passWithNoTests",
         "test:watch": "vitest",
@@ -52,7 +55,10 @@
         "esbuild@0.28.2": true
     },
     "dependencies": {
-        "@etiquetar/etiquetar-semver": "^1.1.0",
+        "@actions/core": "^3.0.1",
+        "@actions/github": "^9.1.1",
+        "@etiquetar/etiquetar-semver": "^1.3.1",
+        "@octokit/rest": "^22.0.1",
         "smol-toml": "^1.9.1",
         "yaml": "^2.9.1",
         "zod": "^4.6.7"

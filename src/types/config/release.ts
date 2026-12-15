@@ -7,9 +7,9 @@ export const RELEASE_STRATEGIES = ["label", "major", "minor", "patch"] as const;
 export type ReleaseStrategy = (typeof RELEASE_STRATEGIES)[number];
 
 /** Built-in release settings from `docs/etiquetar.yml`. */
-export const DEFAULT_RELEASE: { strategy: ReleaseStrategy[]; release_label: string } = {
+export const DEFAULT_RELEASE: { strategy: ReleaseStrategy[]; label: string } = {
     strategy: ["patch"],
-    release_label: "release",
+    label: "release",
 };
 
 /**
@@ -22,6 +22,6 @@ export const releaseConfigSchema = z.strictObject({
         .array(z.enum(RELEASE_STRATEGIES))
         .min(1)
         .default(() => [...DEFAULT_RELEASE.strategy]),
-    release_label: labelSchema.default(DEFAULT_RELEASE.release_label),
+    label: labelSchema.default(DEFAULT_RELEASE.label),
     formats: z.record(formatNameSchema, labelSchema).optional(),
 });
