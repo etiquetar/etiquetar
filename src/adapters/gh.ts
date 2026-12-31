@@ -85,6 +85,26 @@ function gh(args: string[], input?: string): Promise<string> {
     });
 }
 
+/** Resolve `owner/repo` from the GitHub env or the `origin` remote, if any. */
+export function repositorySlug(): string | undefined {
+    const env = process.env.GITHUB_REPOSITORY;
+    if (env && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(env)) {
+        return env;
+    }
+    try {
+        const url = execFileSync("git", ["remote", "get-url", "origin"], {
+            encoding: "utf8",
+        }).trim();
+        const match = url.match(/(?:github\.com[:/])([^/]+)\/([^/#?]+?)(?:\.git)?$/i);
+        if (match) {
+            return `${match[1]}/${match[2]}`;
+        }
+    } catch {
+        // No origin remote.
+    }
+    return undefined;
+}
+
 async function git(args: string[]): Promise<string> {
     try {
         const { stdout } = await execFileAsync("git", args);

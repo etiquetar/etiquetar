@@ -95,6 +95,10 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(deps.writeOutputs).toHaveBeenCalledWith(
             config.workflow.files,
             expect.objectContaining({ released: true }),
+            expect.objectContaining({
+                assets: ["dist-1.3.0-dist.tar.gz"],
+                releaseUrl: expect.stringContaining("/releases/tag/v1.3.0"),
+            }),
         );
         expect(deps.applyVersionPatterns).toHaveBeenCalledWith(config.workflow.files, "1.3.0");
         expect(adapter.commitFiles).toHaveBeenCalledWith(
@@ -147,6 +151,7 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(deps.writeOutputs).toHaveBeenCalledWith(
             config.workflow.files,
             expect.objectContaining({ released: false }),
+            expect.any(Object),
         );
         expect(adapter.createTag).toHaveBeenCalledOnce();
         expect(adapter.createRelease).not.toHaveBeenCalled();

@@ -160,20 +160,76 @@ function readChangelog(path: string): string {
     }
 }
 
+/** One PR/commit line rendered by `changelog_entry_template`. */
+export interface ChangelogEntry {
+    commitTitle: string;
+    commitUrl?: string;
+    commitMsg?: string;
+    prNumber?: number;
+}
+
+/** Optional release context for a changelog entry. */
+export interface ChangelogContext {
+    /** Link to the GitHub Release for this version, when known. */
+    releaseUrl?: string;
+    /** Filenames of the assets attached to the Release. */
+    assets?: string[];
+    /** PR/commit entries; falls back to the release notes when empty. */
+    entries?: ChangelogEntry[];
+    /** Templates from `files`, with the schema defaults as fallback. */
+    titleTemplate?: string;
+    entryTemplate?: string;
+}
+
+function renderTemplate(template: string, values: Record<string, string | undefined>): string {
+    return template.replaceAll(/\{([a-z_]+)\}/g, (match, key: string) => values[key] || match);
+}
+
 /** Insert a version entry once, right after the `# Changelog` heading if present. */
-function prependChangelogEntry(previous: string, version: string, notes: string): string {
+function prependChangelogEntry(
+    previous: string,
+    version: string,
+    notes: string,
+    context: ChangelogContext = {},
+): string {
     const bom = previous.startsWith("\uFEFF") ? "\uFEFF" : "";
     const body = bom ? previous.slice(bom.length) : previous;
     const eol = body.includes("\r\n") ? "\r\n" : "\n";
-    const existing = new RegExp(`^## ${escapeRegExp(version)}(?:\\r?\\n|$)`, "m");
+    const existing = new RegExp(
+        `^## (?:\\[)?${escapeRegExp(version)}(?:\\])?(?:\\(|$|\\r?\\n)`,
+        "m",
+    );
     if (existing.test(body)) {
         return previous;
     }
-    const normalizedNotes = notes
-        .replace(/\r\n|\r/g, "\n")
-        .split("\n")
-        .join(eol);
-    const entry = `## ${version}${eol}${eol}${normalizedNotes}${eol}`;
+    const titleTemplate = context.titleTemplate ?? "## [{version}]({release_url})";
+    const title = context.releaseUrl
+        ? renderTemplate(titleTemplate, { version, release_url: context.releaseUrl })
+        : `## ${version}`;
+    const entryTemplate = context.entryTemplate ?? "- [{commit_title}]({commit_url})\n{commit_msg}";
+    const bodyText =
+        context.entries && context.entries.length > 0
+            ? context.entries
+                  .map((entry) =>
+                      renderTemplate(entryTemplate, {
+                          commit_title: entry.commitTitle,
+                          commit_url: entry.commitUrl,
+                          commit_msg: entry.commitMsg,
+                          pr_number: entry.prNumber?.toString(),
+                      }),
+                  )
+                  .join(`${eol}${eol}`)
+            : notes
+                  .replace(/\r\n|\r/g, "\n")
+                  .split("\n")
+                  .join(eol)
+                  .replace(/^## (.+)$/gm, "- $1");
+    const footer = [
+        context.releaseUrl ? `- Release: [${version}](${context.releaseUrl})` : "",
+        ...(context.assets ?? []).map((asset) => `- Dist: ${asset}`),
+    ].filter(Boolean);
+    const entryLines = [title, "", bodyText, ...(footer.length > 0 ? ["", ...footer] : [])];
+    const entry = `${entryLines.join(eol)}${eol}`;
     const heading = /^# Changelog[ \t]*(?:\r\n|\n|$)/;
     const match = body.match(heading);
     if (match) {
@@ -184,7 +240,11 @@ function prependChangelogEntry(previous: string, version: string, notes: string)
 }
 
 /** Write optional trace, notes and changelog files; return their paths. */
-export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan): string[] {
+export function writeOutputs(
+    files: WorkflowConfig["files"],
+    plan: ReleasePlan,
+    context: ChangelogContext = {},
+): string[] {
     const written: string[] = [];
     if (files.decision_trace_file) {
         writeText(files.decision_trace_file, `${JSON.stringify(planSummary(plan), null, 4)}\n`);
@@ -196,7 +256,11 @@ export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan):
     }
     if (files.changelog_file) {
         const previous = readChangelog(files.changelog_file);
-        const updated = prependChangelogEntry(previous, plan.version, plan.notes);
+        const updated = prependChangelogEntry(previous, plan.version, plan.notes, {
+            ...context,
+            titleTemplate: files.changelog_title_template,
+            entryTemplate: files.changelog_entry_template,
+        });
         writeText(files.changelog_file, updated);
         written.push(files.changelog_file);
     }
