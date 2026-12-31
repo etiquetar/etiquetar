@@ -158,6 +158,16 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(deps.writeOutputs).not.toHaveBeenCalled();
     });
 
+    it("fails on ambiguous labels even when skip-version is authorized", async () => {
+        const adapter = mockAdapter(["fix", "feature", "skip-version"], true);
+        const deps = mockDeps();
+        await expect(applyRelease(config, adapter, 42, {}, deps)).rejects.toThrow(
+            /ambiguous version labels in source 'pr': fix, feature/,
+        );
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
+    });
+
     it("rejects an unmerged PR", async () => {
         const adapter = mockAdapter();
         adapter.getPullRequest.mockResolvedValueOnce({
