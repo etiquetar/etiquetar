@@ -112,7 +112,7 @@ export async function checkPr(
     return { diagnostics, skipped: false };
 }
 
-/** Full release flow for a merged PR. */
+/** Full release flow for a merged PR (or any PR when `dry_run` is set). */
 export async function applyRelease(
     config: Config,
     adapter: PlatformAdapter,
@@ -121,6 +121,7 @@ export async function applyRelease(
     deps: ApplyDeps = defaultDeps,
 ): Promise<ApplyResult> {
     const { files, dist, publish, policies } = config.workflow;
+    const dryRun = overrides.dry_run ?? publish.dry_run;
     const diagnostics = doctor(config);
     const releaseInvariantBroken = publish.create_release && !publish.create_tag;
     if (releaseInvariantBroken || diagnostics.some((d) => d.level === "error")) {
@@ -128,7 +129,7 @@ export async function applyRelease(
     }
 
     const pr = await adapter.getPullRequest(prNumber);
-    if (!pr.merged) {
+    if (!pr.merged && !dryRun) {
         throw new Error(`PR #${prNumber} is not merged; applyRelease requires a merged PR`);
     }
     const issues = policies.sources.includes("issues_labels")
@@ -151,7 +152,6 @@ export async function applyRelease(
     const current = currentVersion(latest?.name, prefix);
     const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
     const skipAuthorized = await adapter.isSkipAuthorized(prNumber, skipLabel);
-    const dryRun = overrides.dry_run ?? publish.dry_run;
     let plan: ReleasePlan | undefined;
     let decisionMissing = false;
     try {

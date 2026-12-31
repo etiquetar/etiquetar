@@ -326,6 +326,30 @@ describe("applyRelease with mocked adapter and deps", () => {
         );
     });
 
+    it("allows an unmerged PR in dry-run and writes nothing", async () => {
+        const adapter = mockAdapter();
+        adapter.getPullRequest.mockResolvedValueOnce({
+            number: 42,
+            title: "Add feature",
+            labels: ["feature"],
+            body: "",
+            merged: false,
+            closesIssues: [],
+        });
+        const deps = mockDeps();
+        const result = await applyRelease(config, adapter, 42, { dry_run: true }, deps);
+        expect(result.plan?.version).toBe("1.3.0");
+        expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("dry-run");
+        expect(deps.applyVersionPatterns).not.toHaveBeenCalled();
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
+        expect(deps.runDistCommands).not.toHaveBeenCalled();
+        expect(deps.packDist).not.toHaveBeenCalled();
+        expect(adapter.commitFiles).not.toHaveBeenCalled();
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(adapter.createRelease).not.toHaveBeenCalled();
+    });
+
     it("fails up front on create_release without create_tag", async () => {
         const invalid: Config = {
             ...config,
