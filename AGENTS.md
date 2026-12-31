@@ -160,20 +160,24 @@
   fail if formatting changes were recorded (a missing changes file makes
   the step skip). It checks out `github.sha` so it survives deleted
   branches and only pushes if the PR branch still exists on origin.
-- `publish.yml` is copied from `etiquetar-semver` and publishes via npm trusted
-  publishing (OIDC) plus GitHub Release. Never store tokens in the repository.
-  Its `test` job (`check`/`typecheck`/`test`/`build`) gates the `publish` job
-  and hands `dist/` over as an artifact, so the OIDC job runs no dependency
-  scripts. The GitHub Release step runs even when the npm version already
-  exists, so a missing release can be recovered on re-run.
+- `publish.yml` publishes via npm trusted publishing (OIDC). Its `test` job
+  (`check`/`typecheck`/`test`) gates the `publish` job, which runs
+  `etiquetar apply` (bump, changelog, `dist/`, tag and GitHub Release) and then
+  npm publish. Never store tokens in the repository.
 - The action (`action.yml`) is not invoked by this repository's own workflows
   until it has been tested end-to-end against a consumer repository.
 
 ## Releases and versioning
 
-- Bump with `npm version patch|minor|major --no-git-tag-version` in a PR, then
-  merge with squash. `publish.yml` publishes the exact version and creates the
-  GitHub Release on `push` to `main`.
+- Do not bump the version by hand. The impact comes from the PR labels
+  (`breaking`, `feature`, `fix`; no label releases a patch, see
+  `.github/etiquetar.yml`). Merge with squash: `publish.yml` runs
+  `etiquetar apply`, which commits the bump in `package.json` and
+  `package-lock.json`, prepends `CHANGELOG.md`, tags `v<version>`, creates the
+  GitHub Release with `dist/` attached, and then publishes to npm.
+- Recovery: if npm publish fails after the release, re-run `publish.yml` with
+  `workflow_dispatch` on `main`. The bump commit matches no merged PR, so only
+  the npm step runs.
 - Maintain the moving major tag (`v5` at the time of writing) pointing at the
   latest release commit so `uses: etiquetar/etiquetar@v5` works. This step is
   manual: `publish.yml` only creates the exact `v<version>` GitHub Release and
