@@ -36,7 +36,11 @@ jobs:
 ```
 
 On `pull_request` the action runs the read-only check/comment path; on merge
-to `main` it runs the release path. See
+to `main` it runs the release path. The bare `pull_request` trigger above is
+check-only (its default types exclude `closed`), so `push` to `main` is the
+single release trigger in this workflow — do not also add
+`pull_request` with `types: [closed]` here (see
+[Triggers and paths](#triggers-and-paths)). See
 [Configuration](#configuration) for the contract, and
 [GitHub Action](#github-action) for triggers, inputs, outputs and permissions.
 
@@ -223,10 +227,10 @@ there is no commit.
 
 | Effect                                                        | Happens when                                                                                                                                                                                             |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bump commit (`chore: release <tag>`, pushed to `origin HEAD`) | `apply_changes` is true, not dry-run, and the staged diff is non-empty. Independent of the `publish` flags below.                                                                                        |
+| Bump commit (`chore: release <tag>`, pushed to `origin HEAD`) | `apply_changes` is true, not dry-run, and the staged diff is non-empty. Independent of the `publish` flags below. Requires the release job to be checked out on a branch (see [Triggers and paths](#triggers-and-paths)). |
 | Git tag                                                       | `publish.create_tag` is true and not dry-run. The tag always points at the current `HEAD` (after the optional bump commit). An existing tag at the same SHA is idempotent; at a different SHA it throws. |
 | Dist build/pack + GitHub Release                              | All of: `create_tag` and `create_release` true, not dry-run, and the action's `skip_release` is not `"true"`.                                                                                            |
-| PR comment                                                    | PR check path only, when `pr_comment` is effectively true (single marked comment, updated in place, no version numbers).                                                                                 |
+| PR comment                                                    | PR check path only, when `pr_comment` is effectively true (single marked comment, updated in place, no version numbers; checklist bullets follow `policies.sources` — see [Triggers and paths](#triggers-and-paths)). |
 
 Consequences worth knowing:
 
@@ -284,7 +288,7 @@ You do not need to configure a git identity: the action supplies a fallback
 | Event                                                                           | Path                                                                                                                                                           |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pull_request` / `pull_request_target` (open, synchronize, reopened, …)         | Check path: read-only doctor checks when `doctor: "true"`, plus the marked comment when `pr_comment` is enabled. No PR data is fetched and no outputs are set. |
-| `pull_request` / `pull_request_target` with `types: [closed]` and the PR merged | Release path. Note a bare `pull_request:` trigger uses the default types and excludes `closed`; prefer the `push` path below.                                  |
+| `pull_request` / `pull_request_target` with `types: [closed]` and the PR merged | Release path — use this **or** `push`, never both in the same workflow (see below). A bare `pull_request:` trigger uses the default types and excludes `closed`; prefer the `push` path below. |
 | `pull_request` closed without merging                                           | Skipped ("PR closed without merge"); no outputs.                                                                                                               |
 | `push` (use `branches: [main]`)                                                 | Release path for the merged PR found for `HEAD` (or the `pr` input if given).                                                                                  |
 | `workflow_dispatch`                                                             | Release path; the merged PR for `HEAD` is found the same way (or use the `pr` input).                                                                          |
@@ -292,6 +296,57 @@ You do not need to configure a git identity: the action supplies a fallback
 
 With no event name (local runs), the payload is used as a fallback:
 `refs/heads/main` is a release event and a payload PR is a check event.
+
+#### One release trigger per workflow
+
+`push` to `main` and a merged `pull_request` `closed` event both take the
+release path (`applyRelease`). Enabling **both** in the same consumer
+workflow makes a single merge fire the release twice — a duplicate bump
+commit, tag and Release attempt. Use exactly one release trigger. Prefer
+`push` with `branches: [main]`, keeping a bare `pull_request:` trigger (default
+types, no `closed`) for the check path only, as in the quick start. If you
+release on `pull_request` `types: [closed]` instead, do not also enable the
+`push` release path in that workflow.
+
+#### Release job must check out a branch
+
+When file changes are committed, the bump commit is pushed with
+`git push origin HEAD`. That needs `HEAD` to be a branch tip (e.g. `main`),
+not a detached checkout by SHA — as a `pull_request` `closed` run or a
+`workflow_dispatch` by SHA would otherwise produce — because there is then
+no branch for the push to update. In a separate release job (or whenever the
+release is not triggered by a branch `push`, whose checkout is already on
+that branch), check out the branch explicitly, keeping full history for tag
+discovery:
+
+```yaml
+- uses: actions/checkout@v6
+  with:
+      ref: main
+      fetch-depth: 0
+```
+
+The requirement applies to the release path; a check-only PR job does not
+commit files and does not need it.
+
+#### PR comment checklist
+
+The marked comment posted on the check path is source-aware: its checklist
+bullets are generated from `policies.sources`, in the configured priority
+order, instead of asking for every kind of signal at once. Each configured
+source contributes the bullet for what that source actually reads:
+
+- `pr_name` — the PR title must match one of the configured
+  `workflow.pr_name` title patterns for the intended impact;
+- `pr_labels` — the PR itself must carry the impact or release-format label;
+- `issues_labels` — an issue the PR closes (via `Closes`/`Fixes`/`Resolves
+  #N` in the PR body) must carry the label.
+
+The comment also notes the skip escape hatch: when no source decides, an
+_authorized_ `policies.skip_version_label` (applied by an `admin`/`maintain`
+collaborator — see "No decision and skip-version") lets the PR merge with no
+release. The note does not apply to ambiguous or below-minimum hits, which
+still fail. The checklist never contains version numbers.
 
 ### Inputs
 
