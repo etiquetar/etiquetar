@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.6.2](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.2)
+
+- test: add CLI integration tests with a temporary bare git remote (#63)
+
+- Release: [5.6.2](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.2)
+- Dist: dist-5.6.2-dist.tar.gz
+
 ## [5.6.1](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.1)
 
 - ci: build etiquetar CLI outside dist in publish (#62)
