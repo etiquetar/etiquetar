@@ -4,17 +4,17 @@ export { loadConfig, parseConfigDocument, workflowConfigSchema } from "./config.
 export {
     type ApplyDeps,
     type ApplyResult,
-    type SkipReason,
     applyRelease,
     checkPr,
     formatPlan,
+    type SkipReason,
 } from "./core/apply.js";
 export { type Diagnostic, doctor } from "./core/doctor.js";
 export type { ReleasePlan, Signals, VersionChangeErrorReason } from "./core/plan.js";
 export {
     collectIssues,
-    decideChange,
     DEFAULT_SKIP_LABEL,
+    decideChange,
     planRelease,
     VersionChangeError,
 } from "./core/plan.js";

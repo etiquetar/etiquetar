@@ -146,7 +146,10 @@ function prependChangelogEntry(previous: string, version: string, notes: string)
     if (existing.test(body)) {
         return previous;
     }
-    const normalizedNotes = notes.replace(/\r\n|\r/g, "\n").split("\n").join(eol);
+    const normalizedNotes = notes
+        .replace(/\r\n|\r/g, "\n")
+        .split("\n")
+        .join(eol);
     const entry = `## ${version}${eol}${eol}${normalizedNotes}${eol}`;
     const heading = /^# Changelog[ \t]*(?:\r\n|\n)/;
     if (heading.test(body)) {
