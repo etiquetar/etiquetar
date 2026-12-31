@@ -18,6 +18,21 @@ export interface ApplyResult {
     skipped: boolean;
 }
 
+/** Injectable side effects; defaults call the real filesystem/process helpers. */
+export interface ApplyDeps {
+    runDistCommands: typeof runDistCommands;
+    packDist: typeof packDist;
+    applyVersionPatterns: typeof applyVersionPatterns;
+    writeOutputs: typeof writeOutputs;
+}
+
+const defaultDeps: ApplyDeps = {
+    runDistCommands,
+    packDist,
+    applyVersionPatterns,
+    writeOutputs,
+};
+
 /** Read-only diagnostics for an open PR; posts the generic checklist comment. */
 export async function checkPr(
     config: Config,
@@ -45,6 +60,7 @@ export async function applyRelease(
     adapter: PlatformAdapter,
     prNumber: number,
     overrides: { dry_run?: boolean; doctor?: boolean; skipRelease?: boolean } = {},
+    deps: ApplyDeps = defaultDeps,
 ): Promise<ApplyResult> {
     const diagnostics = doctor(config);
     if (overrides.doctor && diagnostics.some((d) => d.level === "error")) {
@@ -76,23 +92,23 @@ export async function applyRelease(
         return { diagnostics, skipped: true };
     }
 
-    const trace = writeOutputs(files, plan);
+    const trace = deps.writeOutputs(files, plan);
     if (dryRun) {
         return { plan, diagnostics, skipped: true };
     }
 
-    const changed = applyVersionPatterns(files, plan.version);
+    const changed = deps.applyVersionPatterns(files, plan.version);
     const toCommit = new Set([...changed, ...trace]);
     if (files.commit_changes && toCommit.size > 0) {
         await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
     }
 
     if (dist.command) {
-        runDistCommands(dist.command);
+        deps.runDistCommands(dist.command);
     }
     const assets: string[] = [];
     if (dist.dir) {
-        assets.push(packDist(dist.dir, plan.version));
+        assets.push(deps.packDist(dist.dir, plan.version));
     }
 
     const sha = await adapter.getHeadSha();
