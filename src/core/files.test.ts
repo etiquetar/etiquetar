@@ -43,7 +43,7 @@ describe("applyVersionPatterns", () => {
         writeFileSync(path, '{"version": "1.0.0", "other": "1.0.0"}\n');
         const files = filesConfig(`
 label: { major: breaking, minor: feature, patch: fix }
-release: {}
+release: { release_at: null }
 policies: { sources: [pr] }
 files:
     version_patterns:
@@ -63,7 +63,7 @@ files:
         writeFileSync(path, "version: 1.0.0+build\n");
         const files = filesConfig(`
 label: { major: breaking, minor: feature, patch: fix }
-release: {}
+release: { release_at: null }
 policies: { sources: [pr] }
 files:
     version_patterns:
@@ -87,7 +87,7 @@ describe("writeOutputs", () => {
         const files = {
             ...filesConfig(`
 label: { major: breaking, minor: feature, patch: fix }
-release: {}
+release: { release_at: null }
 policies: { sources: [pr] }
 files: {}
 `),

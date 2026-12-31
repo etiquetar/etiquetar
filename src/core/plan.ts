@@ -33,8 +33,7 @@ export interface ReleasePlan {
 }
 
 export type Decision =
-    | { kind: "change"; change: Change; sources: string[]; labels: string[] }
-    | { kind: "skip" };
+    { kind: "change"; change: Change; sources: string[]; labels: string[] } | { kind: "skip" };
 
 function normalize(labels: string[]): string[] {
     return labels.map((label) => label.toLowerCase());

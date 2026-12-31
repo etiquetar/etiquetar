@@ -32,12 +32,7 @@ export function doctor(config: Config): Diagnostic[] {
     }
 
     const skipLabel = policies.skip_version_label.toLowerCase();
-    const reserved = [
-        label.major,
-        label.minor,
-        label.patch,
-        ...Object.values(release.labels),
-    ];
+    const reserved = [label.major, label.minor, label.patch, ...Object.values(release.labels)];
     if (reserved.some((name) => name.toLowerCase() === skipLabel)) {
         issues.push({
             level: "error",

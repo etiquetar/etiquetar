@@ -135,10 +135,7 @@ function prependChangelogEntry(previous: string, version: string, notes: string)
 export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan): string[] {
     const written: string[] = [];
     if (files.decision_trace_file) {
-        writeText(
-            files.decision_trace_file,
-            `${JSON.stringify(planSummary(plan), null, 4)}\n`,
-        );
+        writeText(files.decision_trace_file, `${JSON.stringify(planSummary(plan), null, 4)}\n`);
         written.push(files.decision_trace_file);
     }
     if (files.release_notes_file) {
