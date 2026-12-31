@@ -55,8 +55,7 @@ npm run build
 npm run publint
 ```
 
-`dist/` is committed because GitHub Actions runs `action.yml` directly from the
-repository.
+`dist/` is generated at runtime by the composite action and never committed.
 
 ## License
 

@@ -32,7 +32,7 @@ jobs:
 
             - name: Apply version from labels
               id: etiquetar
-              uses: ./action.yml
+              uses: ./
               with:
                   skip_release: "true"
 
