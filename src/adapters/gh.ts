@@ -135,13 +135,15 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async isSkipAuthorized(number: number, label: string): Promise<boolean> {
-            let timeline: Array<{
+            type TimelineEvent = {
                 event: string;
                 label?: { name: string };
                 actor?: { login: string };
-            }>;
+            };
+            let timeline: TimelineEvent[];
             try {
-                timeline = JSON.parse(
+                // `--paginate --slurp` returns an array of pages: [[...], [...]].
+                const pages: unknown = JSON.parse(
                     await gh([
                         "api",
                         "repos/{owner}/{repo}/issues/{number}/timeline",
@@ -150,6 +152,12 @@ export function createGhAdapter(): PlatformAdapter {
                         "--paginate",
                         "--slurp",
                     ]),
+                );
+                if (!Array.isArray(pages)) {
+                    return false;
+                }
+                timeline = pages.flatMap((page) =>
+                    Array.isArray(page) ? (page as TimelineEvent[]) : [],
                 );
             } catch {
                 return false;

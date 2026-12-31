@@ -79,11 +79,13 @@ describe("parseJsonLines", () => {
 });
 
 describe("createGhAdapter", () => {
-    it("never passes --slurp together with --jq and accumulates multi-page JSON lines", async () => {
+    it("flattens --slurp timeline pages and accumulates multi-page JSON lines", async () => {
         const timeline = JSON.stringify([
-            { event: "labeled", label: { name: "skip-version" }, actor: { login: "alice" } },
-            { event: "commented" },
-            { event: "labeled", label: { name: "skip-version" }, actor: { login: "bob" } },
+            [
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "alice" } },
+                { event: "commented" },
+            ],
+            [{ event: "labeled", label: { name: "skip-version" }, actor: { login: "bob" } }],
         ]);
         const labels = jsonLines("feature", "skip-version");
         ghRespond((args) => {
@@ -106,14 +108,42 @@ describe("createGhAdapter", () => {
         ).toBe(true);
     });
 
+    it("finds a labeled event on a later --slurp page", async () => {
+        const timeline = JSON.stringify([
+            [{ event: "commented" }, { event: "labeled", label: { name: "other" } }],
+            [
+                { event: "assigned" },
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "carol" } },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        expect(
+            ghCalls().some((args) =>
+                args.some((arg) => arg.includes("/collaborators/carol/permission")),
+            ),
+        ).toBe(true);
+    });
+
     it("does not interpolate invalid actor logins into the collaborators URL", async () => {
         const timeline = JSON.stringify([
-            {
-                event: "labeled",
-                label: { name: "skip-version" },
-                actor: { login: "../../issues/1/comments?x=1#bad" },
-            },
-            { event: "labeled", label: { name: "skip-version" }, actor: { login: "valid-user" } },
+            [
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "../../issues/1/comments?x=1#bad" },
+                },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "valid-user" },
+                },
+            ],
         ]);
         ghRespond((args) => {
             if (args.some((arg) => arg.includes("/timeline"))) return timeline;
