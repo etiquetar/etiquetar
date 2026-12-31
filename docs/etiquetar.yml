@@ -47,8 +47,8 @@ workflow:
     files:
         # Literal substrings or bounded regexps, with {version} expanding to
         # the planned version. Paths are workspace-relative. Patterns are
-        # capped at 500 chars, reject nested quantifiers (ReDoS) and are bounded
-        # by max_matches. Must not overlap decision_trace_file,
+        # capped at 500 chars, reject nested quantifiers (ReDoS protection)
+        # and are bounded by max_matches. Must not overlap decision_trace_file,
         # release_notes_file or changelog_file.
         version_patterns: []
         # Example for a plain VERSION file:
@@ -69,21 +69,23 @@ workflow:
         # null or path to a changelog updated under a `## <version>` heading.
         changelog_file: null
 
-        # Stage and commit the files changed above when there is a diff.
-        # Skipped in dry-run. Pushes made with GITHUB_TOKEN do not trigger
-        # other workflows.
+        # Write managed outputs and stage and commit the files changed above
+        # when there is a diff. Skipped in dry-run. Pushes made with
+        # GITHUB_TOKEN do not trigger other workflows.
         commit_changes: true
 
     # 3. Generated distribution artifact (never committed) ------------------
-    # `command` runs shell commands after `files` are updated and before the
-    # release is created, so the build sees the new version. `dir` is packed
-    # and attached as a release asset; it is NOT staged or committed.
-    # Set `dir: null` to disable the asset (command may still run); set
-    # `command: null` to disable the build.
+    # `command` (a single shell command or a list of commands) runs after
+    # `files` are updated and before the release is created, so the build sees
+    # the new version. `dir` is packed and attached as a release asset; it is
+    # NOT staged or committed. Both are skipped unless a tag and release will
+    # actually be created.
+    # Set `dir: null` to disable the asset; set `command: null` (or []) to
+    # disable the build.
     dist:
         command: []
         dir: null
-        # Example for a Node package:
+        # Example for a Node package in a consumer repository:
         # command:
         #     - npm ci
         #     - npm run build
@@ -94,18 +96,18 @@ workflow:
         create_tag: true
         # Create a platform Release for that tag (requires create_tag: true).
         create_release: true
-        # Compute the plan without writing files, building, committing,
-        # tagging or releasing. decision_trace_file is still written in dry-run.
+        # Compute the plan without writing files (including managed outputs),
+        # building, committing, tagging or releasing.
         dry_run: false
         # Post or update a single marked checklist comment on the PR describing
         # what merging will do. Never contains version numbers.
         pr_comment: true
         pr_comment_marker: "<!-- etiquetar:release-summary -->"
 
-# Diagnostics are not a config key: enable the read-only `doctor` check through
-# the `doctor` action input or `--doctor` CLI flag (default false).
-# Optional label synchronization is also off by default; enable via `label_sync`
-# with a non-empty `managed_prefix` before setting delete_unconfigured: true.
+# Diagnostics are not a config key: run read-only checks with the `doctor`
+# action input (`doctor: "true"`, default false) or the `doctor` CLI subcommand
+# (`etiquetar doctor`, no `--pr` needed). The action input fails the run on
+# error diagnostics; the CLI subcommand exits 1 on error diagnostics.
 
 # @etiquetar/etiquetar-semver configuration (version formatting).
 # Named formats must match keys used in workflow.release.labels above.
