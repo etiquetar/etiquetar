@@ -1,6 +1,6 @@
 {
     "name": "@etiquetar/etiquetar",
-    "version": "5.4.2",
+    "version": "5.4.3",
     "description": "Label-based versioning and release automation.",
     "repository": {
         "type": "git",
