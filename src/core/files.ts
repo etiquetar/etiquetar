@@ -214,7 +214,7 @@ function sourceChecklistItem(source: Source, impactLabels: string): string {
 }
 
 /** Source-aware checklist body for a PR comment. Never includes a version number. */
-export function prCommentBody(marker: string, config: ConfigLike): string {
+export function prCommentBody(marker: string, config: ConfigLike, preview: string[] = []): string {
     const { label, policies } = config;
     const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
     const impactLabels = `\`${label.major}\` (major), \`${label.minor}\` (minor), \`${label.patch}\` (patch)`;
@@ -224,6 +224,7 @@ export function prCommentBody(marker: string, config: ConfigLike): string {
         "",
         `Sources checked in order: ${policies.sources.map((s) => `\`${s}\``).join(", ")}.`,
         `Impact labels: ${impactLabels}.`,
+        ...(preview.length > 0 ? ["", ...preview] : []),
         "",
         ...policies.sources.map((source) => sourceChecklistItem(source, impactLabels)),
         "- [ ] Release authorized by `release_at` or a release label",
