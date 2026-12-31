@@ -8,8 +8,8 @@
 # prepends the CHANGELOG.md entry, builds dist/, and attaches dist/ to the
 # GitHub Release as a tarball. dist/ itself is never committed (see .gitignore).
 #
-# Migration: apply_changes and dry_run below are the go-live switches for the
-# publish workflow. Pre-integration only runs read-only checks.
+# Live: publish.yml runs `etiquetar apply` on each merge to main (apply_changes
+# and dry_run below). Pre-integration only runs read-only checks.
 
 workflow:
     label:
@@ -24,7 +24,7 @@ workflow:
         tag_prefix: v
         skip_version_label: skip-version
     files:
-        apply_changes: false
+        apply_changes: true
         version_patterns:
             - path: package.json
               mode: regexp
@@ -55,7 +55,7 @@ workflow:
     publish:
         create_tag: true
         create_release: true
-        dry_run: true
+        dry_run: false
 
 version:
     format: "{major}.{minor}.{patch}"
