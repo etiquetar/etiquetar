@@ -186,9 +186,9 @@ describe("applyRelease with mocked adapter and deps", () => {
     it("tolerates missing labels in dry-run but fails otherwise", async () => {
         const adapter = mockAdapter(["chore"]);
         const deps = mockDeps();
-        expect((await applyRelease(config, adapter, 42, { dry_run: true }, deps)).skipped).toBe(
-            true,
-        );
+        const dry = await applyRelease(config, adapter, 42, { dry_run: true }, deps);
+        expect(dry.skipped).toBe(true);
+        expect(dry.reason).toContain("no impact or release label found");
         await expect(applyRelease(config, adapter, 42, {}, deps)).rejects.toThrow(
             VersionChangeError,
         );

@@ -27,6 +27,8 @@ export interface ApplyResult {
     diagnostics: ReturnType<typeof doctor>;
     skipped: boolean;
     skipReason?: SkipReason;
+    /** Why no plan was produced, when the decision was missing (dry-run only). */
+    reason?: string;
 }
 
 /** Injectable side effects; defaults call the real filesystem/process helpers. */
@@ -153,7 +155,7 @@ export async function applyRelease(
     const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
     const skipAuthorized = await adapter.isSkipAuthorized(prNumber, skipLabel);
     let plan: ReleasePlan | undefined;
-    let decisionMissing = false;
+    let missingReason: string | undefined;
     try {
         plan = planRelease(config, signals, current, skipAuthorized);
     } catch (error) {
@@ -161,7 +163,7 @@ export async function applyRelease(
             if (!dryRun || error.reason !== "missing") {
                 throw error;
             }
-            decisionMissing = true;
+            missingReason = error.message;
         } else {
             if (latest) {
                 const detail = error instanceof Error ? error.message : String(error);
@@ -177,7 +179,8 @@ export async function applyRelease(
         return {
             diagnostics,
             skipped: true,
-            skipReason: decisionMissing ? "dry-run" : "skip-label",
+            skipReason: missingReason ? "dry-run" : "skip-label",
+            reason: missingReason,
         };
     }
 

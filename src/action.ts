@@ -165,6 +165,8 @@ async function main(): Promise<void> {
             output("change", JSON.stringify(result.plan.change));
             output("released", String(result.plan.released && !result.skipped));
             process.stdout.write(`${formatPlan(result.plan)}\n`);
+        } else if (result.reason) {
+            process.stdout.write(`no plan: ${result.reason}\n`);
         }
         if (doctorFlag && result.diagnostics.some((d) => d.level === "error")) {
             process.exitCode = 1;
