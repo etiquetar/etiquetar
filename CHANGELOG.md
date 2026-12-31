@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.6.4](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.4)
+
+- ci: consolidate into quality.yml and publish.yml with two jobs (#66)
+
+- Release: [5.6.4](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.4)
+- Dist: dist-5.6.4-dist.tar.gz
+
 ## [5.6.3](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.3)
 
 - docs: make skip-version an explicit owner/admin bypass contract (#64)
