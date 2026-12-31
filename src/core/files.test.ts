@@ -410,6 +410,44 @@ files: {}
         expect(readFileSync(changelog, "utf8")).toBe(expected);
     });
 
+    it("renders configured changelog title and commit entry templates", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "# Changelog\n", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+            changelog_title_template: "## ({version})[{release_url}]",
+            changelog_entry_template: "[{commit_title}]({commit_url})\n{commit_msg}",
+        };
+        writeOutputs(files, plan, {
+            releaseUrl: "https://github.com/etiquetar/etiquetar/releases/tag/v1.3.0",
+            assets: ["dist-1.3.0-dist.tar.gz"],
+            entries: [
+                {
+                    commitTitle: "feat: add check (#42)",
+                    commitUrl: "https://github.com/etiquetar/etiquetar/pull/42",
+                    commitMsg: "Body of the commit",
+                    prNumber: 42,
+                },
+            ],
+        });
+        expect(readFileSync(changelog, "utf8")).toBe(
+            "# Changelog\n\n" +
+                "## (1.3.0)[https://github.com/etiquetar/etiquetar/releases/tag/v1.3.0]\n\n" +
+                "[feat: add check (#42)](https://github.com/etiquetar/etiquetar/pull/42)\n" +
+                "Body of the commit\n\n" +
+                "- Release: [1.3.0](https://github.com/etiquetar/etiquetar/releases/tag/v1.3.0)\n" +
+                "- Dist: dist-1.3.0-dist.tar.gz\n",
+        );
+    });
+
     it("does not duplicate an existing CRLF entry in a BOM changelog", () => {
         const changelog = join(dir, "CHANGELOG.md");
         const content = "\uFEFF# Changelog\r\n\r\n## 1.3.0\r\n\r\n## Add feature (#42)\r\n";

@@ -95,14 +95,24 @@ function restoreSnapshot(snapshot: Map<string, string | null>): void {
 }
 
 /** Release link and deterministic dist asset name for the changelog footer. */
-function changelogContext(config: Config, plan: ReleasePlan): ChangelogContext {
+function changelogContext(config: Config, plan: ReleasePlan, prNumber: number): ChangelogContext {
     const slug = repositorySlug();
     const releaseUrl = slug
         ? `https://github.com/${slug}/releases/tag/${encodeURIComponent(plan.tag)}`
         : undefined;
     const distDir = config.workflow.dist.dir;
     const assets = distDir ? [`dist-${plan.version}-${basename(distDir)}.tar.gz`] : [];
-    return { releaseUrl, assets };
+    const entries = plan.sources.includes("release_at")
+        ? []
+        : [
+              {
+                  commitTitle: plan.labels[0] ?? `PR #${prNumber}`,
+                  commitUrl: slug ? `https://github.com/${slug}/pull/${prNumber}` : undefined,
+                  commitMsg: plan.notes.split("\n").slice(1).join("\n").trim() || undefined,
+                  prNumber,
+              },
+          ];
+    return { releaseUrl, assets, entries };
 }
 
 /** Read-only diagnostics for an open PR; posts the generic checklist comment. */
@@ -246,7 +256,11 @@ export async function applyRelease(
         snapshot = write ? snapshotFiles(files) : undefined;
         changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
         trace = write
-            ? deps.writeOutputs(files, effectivePlan, changelogContext(config, effectivePlan))
+            ? deps.writeOutputs(
+                  files,
+                  effectivePlan,
+                  changelogContext(config, effectivePlan, prNumber),
+              )
             : [];
         if (dryRun) {
             return { plan: effectivePlan, diagnostics, skipped: true, skipReason: "dry-run" };
