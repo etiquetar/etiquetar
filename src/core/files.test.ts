@@ -354,10 +354,10 @@ workflow:
     it("lists one checklist bullet per configured source, in order", () => {
         const body = prCommentBody(
             "<!-- marker -->",
-            workflowWithSources("pr_name, pr_labels, issues_labels"),
+            workflowWithSources("pr_title, pr_labels, issues_labels"),
         );
         expect(body.split("\n")[0]).toBe("<!-- marker -->");
-        expect(body).toContain("- [ ] PR title matches a `pr_name` pattern");
+        expect(body).toContain("- [ ] PR title matches a `pr_title` pattern");
         expect(body).toContain(
             "- [ ] Impact or release label on the PR itself (`pr_labels`): " +
                 "`breaking` (major), `feature` (minor), `fix` (patch)",
@@ -371,10 +371,10 @@ workflow:
     });
 
     it("only lists bullets for the configured sources", () => {
-        const nameOnly = prCommentBody("<!-- marker -->", workflowWithSources("pr_name"));
-        expect(nameOnly).toContain("PR title matches a `pr_name` pattern");
-        expect(nameOnly).not.toContain("`pr_labels`");
-        expect(nameOnly).not.toContain("`issues_labels`");
+        const titleOnly = prCommentBody("<!-- marker -->", workflowWithSources("pr_title"));
+        expect(titleOnly).toContain("PR title matches a `pr_title` pattern");
+        expect(titleOnly).not.toContain("`pr_labels`");
+        expect(titleOnly).not.toContain("`issues_labels`");
 
         const issuesOnly = prCommentBody("<!-- marker -->", workflowWithSources("issues_labels"));
         expect(issuesOnly).toContain("(`issues_labels`)");
