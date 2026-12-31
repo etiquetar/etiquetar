@@ -175,8 +175,10 @@ function prependChangelogEntry(previous: string, version: string, notes: string)
         .join(eol);
     const entry = `## ${version}${eol}${eol}${normalizedNotes}${eol}`;
     const heading = /^# Changelog[ \t]*(?:\r\n|\n|$)/;
-    if (heading.test(body)) {
-        return bom + body.replace(heading, (match) => `${match}${eol}${entry}${eol}`);
+    const match = body.match(heading);
+    if (match) {
+        const rest = body.slice(match[0].length).replace(/^(?:\r\n|\n)+/, "");
+        return `${bom}${match[0].trimEnd()}${eol}${eol}${entry}${rest ? `${eol}${rest}` : ""}`;
     }
     return `${bom}${entry}${eol}${body}`;
 }

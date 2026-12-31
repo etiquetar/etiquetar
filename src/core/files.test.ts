@@ -356,10 +356,30 @@ files: {}
         };
         writeOutputs(files, plan);
         const first = readFileSync(changelog, "utf8");
-        expect(first).toBe("# Changelog\n## 1.3.0\n\n## Add feature (#42)\n\n");
+        expect(first).toBe("# Changelog\n\n## 1.3.0\n\n## Add feature (#42)\n");
         expect(first.indexOf("# Changelog")).toBeLessThan(first.indexOf("## 1.3.0"));
         writeOutputs(files, plan);
         expect(readFileSync(changelog, "utf8")).toBe(first);
+    });
+
+    it("separates a new entry from the previous one with exactly one blank line", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "# Changelog\n\n## 1.2.3\n\nOld notes\n", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        writeOutputs(files, plan);
+        expect(readFileSync(changelog, "utf8")).toBe(
+            "# Changelog\n\n## 1.3.0\n\n## Add feature (#42)\n\n## 1.2.3\n\nOld notes\n",
+        );
     });
 
     it("does not duplicate an existing CRLF entry in a BOM changelog", () => {
