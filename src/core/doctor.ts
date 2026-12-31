@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { Config } from "../config.js";
+import { validateVersionPatterns } from "./files.js";
 
 export interface Diagnostic {
     level: "error" | "warning";
@@ -9,8 +10,8 @@ export interface Diagnostic {
 /** Read-only validation of config against the workspace. */
 export function doctor(config: Config): Diagnostic[] {
     const issues: Diagnostic[] = [];
-    const files = config.workflow.files;
-    const releaseFormats = Object.keys(config.workflow.release.labels);
+    const { files, label, release, policies, dist, publish } = config.workflow;
+    const releaseFormats = Object.keys(release.labels);
     const definedFormats = Object.keys(config.version.formats ?? {});
 
     for (const format of releaseFormats) {
@@ -21,28 +22,45 @@ export function doctor(config: Config): Diagnostic[] {
             });
         }
     }
-    const managed = [files.decision_trace_file, files.release_notes_file, files.changelog_file];
+    for (const error of validateVersionPatterns(files)) {
+        issues.push({ level: "error", message: error });
+    }
     for (const pattern of files.version_patterns) {
-        if (managed.includes(pattern.path)) {
-            issues.push({
-                level: "error",
-                message: `version_patterns path '${pattern.path}' overlaps a managed output`,
-            });
-        }
         if (!existsSync(pattern.path)) {
             issues.push({ level: "warning", message: `pattern path '${pattern.path}' not found` });
         }
     }
-    if (config.workflow.publish.create_release && !config.workflow.publish.create_tag) {
+
+    const skipLabel = policies.skip_version_label.toLowerCase();
+    const reserved = [label.major, label.minor, label.patch, ...Object.values(release.labels)];
+    if (reserved.some((name) => name.toLowerCase() === skipLabel)) {
+        issues.push({
+            level: "error",
+            message: `skip_version_label '${policies.skip_version_label}' collides with an impact or release label`,
+        });
+    }
+    if (policies.tag_prefix && /\s/.test(policies.tag_prefix)) {
+        issues.push({
+            level: "error",
+            message: `tag_prefix '${policies.tag_prefix}' contains whitespace`,
+        });
+    }
+    if (publish.create_release && !publish.create_tag) {
         issues.push({
             level: "error",
             message: "create_release requires create_tag: true",
         });
     }
-    if (config.workflow.dist.dir && existsSync(config.workflow.dist.dir)) {
+    if (dist.dir && !dist.command) {
         issues.push({
             level: "warning",
-            message: `dist.dir '${config.workflow.dist.dir}' already exists in the workspace`,
+            message: "dist.dir without dist.command may pack a stale directory",
+        });
+    }
+    if (dist.dir && existsSync(dist.dir)) {
+        issues.push({
+            level: "warning",
+            message: `dist.dir '${dist.dir}' already exists in the workspace`,
         });
     }
     return issues;

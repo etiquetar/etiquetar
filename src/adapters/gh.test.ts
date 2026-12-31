@@ -1,0 +1,299 @@
+import { EventEmitter } from "node:events";
+import type { Readable, Writable } from "node:stream";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createGhAdapter, parseJsonLines } from "./gh.js";
+
+const { execFile, execFileSync, spawn } = vi.hoisted(() => ({
+    execFile: vi.fn(),
+    execFileSync: vi.fn(),
+    spawn: vi.fn(),
+}));
+
+vi.mock("node:child_process", () => ({
+    execFile,
+    execFileSync,
+    spawn,
+}));
+
+/** Mock `spawn("gh", args)` so stdout is delivered and `close` fires with code 0. */
+function ghRespond(stdoutByArgs: (args: string[]) => string): void {
+    spawn.mockImplementation((_command: string, args: string[]) => {
+        const child = new EventEmitter() as EventEmitter & {
+            stdout: Readable;
+            stderr: Readable;
+            stdin: Writable;
+        };
+        const stdout = new EventEmitter() as Readable;
+        stdout.setEncoding = () => stdout;
+        const stderr = new EventEmitter() as Readable;
+        stderr.setEncoding = () => stderr;
+        const stdin = new EventEmitter() as Writable;
+        stdin.end = vi.fn(() => stdin);
+        child.stdout = stdout;
+        child.stderr = stderr;
+        child.stdin = stdin;
+        queueMicrotask(() => {
+            stdout.emit("data", stdoutByArgs(args));
+            child.emit("close", 0);
+        });
+        return child;
+    });
+}
+
+function ghCalls(): string[][] {
+    return spawn.mock.calls.map(([command, args]) => {
+        expect(command).toBe("gh");
+        return args as string[];
+    });
+}
+
+function jsonLines(...pages: unknown[]): string {
+    return pages.map((page) => JSON.stringify(page)).join("\n");
+}
+
+/** Mock callback-style `execFile("git", args, callback)` used by `promisify`. */
+function gitRespond(stdoutByArgs: (args: string[]) => string): void {
+    execFile.mockImplementation(
+        (
+            _command: string,
+            args: string[],
+            callback: (error: unknown, result: { stdout: string }, stderr: string) => void,
+        ) => {
+            try {
+                callback(null, { stdout: stdoutByArgs(args) }, "");
+            } catch (error) {
+                callback(error, { stdout: "" }, "");
+            }
+        },
+    );
+}
+
+function gitCalls(): string[][] {
+    return execFile.mock.calls.map(([command, args]) => {
+        expect(command).toBe("git");
+        return args as string[];
+    });
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+});
+
+describe("parseJsonLines", () => {
+    it("parses a single page", () => {
+        expect(parseJsonLines('"skip-version"')).toEqual(["skip-version"]);
+    });
+
+    it("parses multiple pages", () => {
+        expect(parseJsonLines('"one"\n"two"\n"three"')).toEqual(["one", "two", "three"]);
+    });
+
+    it("ignores blank lines, including leading, trailing and whitespace-only lines", () => {
+        expect(parseJsonLines('\n"a"\n\n"b"\n   \n')).toEqual(["a", "b"]);
+    });
+
+    it("keeps escaped newlines inside JSON strings intact", () => {
+        const first = JSON.stringify({ id: 1, body: "line one\nline two" });
+        const output = `${first}\n${JSON.stringify({ id: 2, body: "plain" })}`;
+        expect(parseJsonLines(output)).toEqual([
+            { id: 1, body: "line one\nline two" },
+            { id: 2, body: "plain" },
+        ]);
+    });
+});
+
+describe("createGhAdapter", () => {
+    it("flattens --slurp timeline pages and accumulates multi-page JSON lines", async () => {
+        const timeline = JSON.stringify([
+            [
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "alice" } },
+                { event: "commented" },
+            ],
+            [{ event: "labeled", label: { name: "skip-version" }, actor: { login: "bob" } }],
+        ]);
+        const labels = jsonLines("feature", "skip-version");
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return labels;
+            if (args.some((arg) => arg.includes("/collaborators/"))) return "admin";
+            return "";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        const calls = ghCalls();
+        expect(calls.length).toBeGreaterThanOrEqual(3);
+        for (const args of calls) {
+            expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
+        }
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/alice/permission")),
+            ),
+        ).toBe(true);
+    });
+
+    it("finds a labeled event on a later --slurp page", async () => {
+        const timeline = JSON.stringify([
+            [{ event: "commented" }, { event: "labeled", label: { name: "other" } }],
+            [
+                { event: "assigned" },
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "carol" } },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        expect(
+            ghCalls().some((args) =>
+                args.some((arg) => arg.includes("/collaborators/carol/permission")),
+            ),
+        ).toBe(true);
+    });
+
+    it("does not interpolate invalid actor logins into the collaborators URL", async () => {
+        const timeline = JSON.stringify([
+            [
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "../../issues/1/comments?x=1#bad" },
+                },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "valid-user" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "maintain";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        const calls = ghCalls();
+        expect(calls.some((args) => args.some((arg) => arg.includes("?x=1")))).toBe(false);
+        expect(calls.some((args) => args.some((arg) => arg.includes("../")))).toBe(false);
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/valid-user/permission")),
+            ),
+        ).toBe(true);
+        for (const args of calls) {
+            expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
+        }
+    });
+
+    it("PATCHes an existing marker comment across multiple pages", async () => {
+        const comments = jsonLines(
+            { id: 1, body: "unrelated" },
+            { id: 2, body: "<!-- etiquetar --> old" },
+            { id: 3, body: "another" },
+        );
+        ghRespond((args) =>
+            args.some((arg) => arg.includes("issues/42/comments")) ? comments : "",
+        );
+
+        await createGhAdapter().postPrComment(42, "<!-- etiquetar -->", "new body");
+        const calls = ghCalls();
+        expect(calls[0]).toEqual([
+            "api",
+            "repos/{owner}/{repo}/issues/42/comments",
+            "--paginate",
+            "--jq",
+            ".[] | {id: .id, body: .body}",
+        ]);
+        expect(calls[1]).toEqual([
+            "api",
+            "repos/{owner}/{repo}/issues/comments/2",
+            "-X",
+            "PATCH",
+            "-f",
+            "body=new body",
+        ]);
+        expect(calls[0].includes("--slurp") && calls[0].includes("--jq")).toBe(false);
+    });
+
+    it("creates a comment when no marker comment exists", async () => {
+        const comments = jsonLines({ id: 1, body: "unrelated" }, { id: 2, body: "other" });
+        ghRespond((args) =>
+            args.some((arg) => arg.includes("issues/42/comments")) ? comments : "",
+        );
+
+        await createGhAdapter().postPrComment(42, "<!-- etiquetar -->", "new body");
+        const calls = ghCalls();
+        expect(calls).toEqual([
+            [
+                "api",
+                "repos/{owner}/{repo}/issues/42/comments",
+                "--paginate",
+                "--jq",
+                ".[] | {id: .id, body: .body}",
+            ],
+            ["pr", "comment", "42", "--body-file", "-"],
+        ]);
+        expect(spawn.mock.results[1].value.stdin.end).toHaveBeenCalledWith("new body");
+        expect(execFile).not.toHaveBeenCalled();
+        expect(execFileSync).not.toHaveBeenCalled();
+    });
+
+    describe("createTag", () => {
+        it("creates and pushes a new tag", async () => {
+            gitRespond((args) => {
+                if (args[0] === "rev-parse") throw new Error("no such tag");
+                return "";
+            });
+
+            await createGhAdapter().createTag("v1.2.3", "abc123");
+
+            expect(gitCalls()).toEqual([
+                ["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"],
+                ["tag", "v1.2.3", "abc123"],
+                ["push", "origin", "v1.2.3"],
+            ]);
+        });
+
+        it("skips creation and push when local and remote tags already point at the sha", async () => {
+            const sha = "abc123";
+            gitRespond((args) => {
+                if (args[0] === "rev-parse") return sha;
+                if (args[0] === "ls-remote") return `${sha}\trefs/tags/v1.2.3`;
+                return "";
+            });
+
+            await createGhAdapter().createTag("v1.2.3", sha);
+
+            expect(gitCalls()).toEqual([
+                ["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"],
+                ["ls-remote", "--tags", "origin", "refs/tags/v1.2.3"],
+            ]);
+        });
+
+        it("pushes when the local tag matches but the remote tag is missing or differs", async () => {
+            const sha = "abc123";
+            gitRespond((args) => (args[0] === "rev-parse" ? sha : ""));
+
+            await createGhAdapter().createTag("v1.2.3", sha);
+
+            expect(gitCalls()).toEqual([
+                ["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"],
+                ["ls-remote", "--tags", "origin", "refs/tags/v1.2.3"],
+                ["push", "origin", "v1.2.3"],
+            ]);
+        });
+
+        it("throws a clear error when the local tag points at a different sha", async () => {
+            gitRespond((args) => (args[0] === "rev-parse" ? "deadbeef" : ""));
+
+            await expect(createGhAdapter().createTag("v1.2.3", "abc123")).rejects.toThrow(
+                /tag 'v1\.2\.3' already exists at deadbeef, expected abc123/,
+            );
+            expect(gitCalls()).toEqual([["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"]]);
+        });
+    });
+});

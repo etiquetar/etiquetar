@@ -1,13 +1,13 @@
 {
     "name": "@etiquetar/etiquetar",
-    "version": "2.0.10",
+    "version": "3.0.0",
     "description": "Label-based versioning and release automation.",
     "repository": {
         "type": "git",
         "url": "git+https://github.com/etiquetar/etiquetar.git"
     },
     "type": "module",
-    "main": "./dist/index.mjs",
+    "types": "./dist/index.d.mts",
     "bin": {
         "etiquetar": "dist/cli.mjs"
     },
@@ -28,7 +28,7 @@
     "scripts": {
         "build": "tsdown src/index.ts src/action.ts src/cli.ts --format esm --dts --out-dir dist",
         "typecheck": "tsc --noEmit",
-        "test": "vitest run --passWithNoTests",
+        "test": "vitest run",
         "format": "biome format --write .",
         "format:check": "biome format .",
         "lint": "biome lint .",

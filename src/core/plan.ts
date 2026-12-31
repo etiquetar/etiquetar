@@ -3,6 +3,7 @@ import type { Config } from "../config.js";
 import type { Change, Impact, Issue, PullRequest } from "./types.js";
 
 const IMPACT_ORDER: readonly Impact[] = ["patch", "minor", "major"];
+const ISSUE_FETCH_CONCURRENCY = 5;
 
 /** Default label an owner/maintainer may apply to bypass a version change. */
 export const DEFAULT_SKIP_LABEL = "skip-version";
@@ -34,24 +35,24 @@ export interface ReleasePlan {
 export type Decision =
     { kind: "change"; change: Change; sources: string[]; labels: string[] } | { kind: "skip" };
 
-function closedIssueNumbers(pr: PullRequest): number[] {
-    const found = new Set<number>();
-    for (const match of pr.body.matchAll(
-        /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi,
-    )) {
-        found.add(Number(match[1]));
-    }
-    return [...found];
+function normalize(labels: string[]): string[] {
+    return [...new Set(labels.map((label) => label.toLowerCase()))];
 }
 
-function normalize(labels: string[]): string[] {
-    return labels.map((label) => label.toLowerCase());
+function sourceLabels(source: "pr" | "issues", signals: Signals): string[] {
+    return source === "pr"
+        ? normalize(signals.pr.labels)
+        : normalize(signals.issues.flatMap((issue) => issue.labels));
 }
 
 /**
  * Decide a single change from the first source (in policy order) that has at
- * least one impact or release label. Priority within a source:
- * major > minor > patch, then release format labels.
+ * least one impact or release label. A source with more than one impact label,
+ * more than one release format label, or both an impact and a format label is
+ * ambiguous and throws VersionChangeError (before `release_at` gating, without
+ * fallthrough, and regardless of an authorized skip label) listing the source
+ * and all conflicting labels. Otherwise the single impact or format label must
+ * meet the `release_at` minimum impact (no impact label counts as `patch`).
  *
  * With no decision and an authorized skip label, returns `skip`. Otherwise
  * throws VersionChangeError so the owner/maintainer must decide explicitly.
@@ -66,28 +67,35 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
     const releaseLabels = Object.fromEntries(
         Object.entries(release.labels).map(([format, name]) => [format, name.toLowerCase()]),
     );
-    const sources: Record<(typeof policies.sources)[number], string[]> = {
-        pr: normalize(signals.pr.labels),
-        issues: signals.issues.flatMap((issue) => normalize(issue.labels)),
-    };
+    const minimum = IMPACT_ORDER.indexOf(release.release_at ?? "patch");
 
     for (const source of policies.sources) {
-        const labels = sources[source];
+        const labels = sourceLabels(source, signals);
         if (labels.length === 0) {
             continue;
         }
         const impacts = IMPACT_ORDER.filter((impact) => labels.includes(impactLabels[impact]));
-        const format = Object.keys(releaseLabels).find((name) =>
-            labels.includes(releaseLabels[name]),
+        const formats = Object.keys(releaseLabels).filter((format) =>
+            labels.includes(releaseLabels[format]),
         );
-        const highest = impacts.at(-1);
-        const minimum = IMPACT_ORDER.indexOf(release.release_at ?? "patch");
-
-        if (format) {
-            return { kind: "change", change: { format }, sources: [source], labels };
+        const impactHits = impacts.map((impact) => impactLabels[impact]);
+        const formatHits = [...new Set(formats.map((format) => releaseLabels[format]))];
+        if (impactHits.length + formatHits.length > 1) {
+            const conflicts = [...new Set([...impactHits, ...formatHits])];
+            throw new VersionChangeError(
+                `ambiguous version labels in source '${source}': ${conflicts.join(", ")}`,
+            );
         }
-        if (highest && IMPACT_ORDER.indexOf(highest) >= minimum) {
-            return { kind: "change", change: { bump: highest }, sources: [source], labels };
+        const impact = impacts[0];
+        const impactRank = IMPACT_ORDER.indexOf(impact ?? "patch");
+        if (impactRank < minimum) {
+            continue;
+        }
+        if (impact) {
+            return { kind: "change", change: { bump: impact }, sources: [source], labels };
+        }
+        if (formats[0]) {
+            return { kind: "change", change: { format: formats[0] }, sources: [source], labels };
         }
     }
 
@@ -131,11 +139,25 @@ export function planRelease(
     };
 }
 
-/** Collect issue signals referenced by the PR, using the platform reader. */
+/**
+ * Collect issue signals closed by the PR, with bounded concurrency. A single
+ * inaccessible or deleted issue is skipped rather than failing the whole plan.
+ */
 export async function collectIssues(
     pr: PullRequest,
     readIssue: (number: number) => Promise<Issue>,
 ): Promise<Issue[]> {
-    const numbers = [...new Set([...closedIssueNumbers(pr), ...pr.closesIssues])];
-    return Promise.all(numbers.map(readIssue));
+    const numbers = [...new Set(pr.closesIssues.filter((n) => Number.isInteger(n) && n > 0))];
+    const results: Issue[] = [];
+    for (let i = 0; i < numbers.length; i += ISSUE_FETCH_CONCURRENCY) {
+        const batch = await Promise.allSettled(
+            numbers.slice(i, i + ISSUE_FETCH_CONCURRENCY).map(readIssue),
+        );
+        for (const result of batch) {
+            if (result.status === "fulfilled") {
+                results.push(result.value);
+            }
+        }
+    }
+    return results;
 }

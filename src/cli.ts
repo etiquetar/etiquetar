@@ -2,7 +2,7 @@
 import { createGhAdapter } from "./adapters/gh.js";
 import { loadConfig } from "./config.js";
 import { applyRelease, formatPlan } from "./core/apply.js";
-import { doctor } from "./core/doctor.js";
+import { type Diagnostic, doctor } from "./core/doctor.js";
 
 type Command = "doctor" | "plan" | "apply";
 
@@ -13,19 +13,42 @@ function parse(argv: string[]): { command: Command; configPath: string; pr: numb
     }
     let configPath = "docs/etiquetar.yml";
     let pr = 0;
+    let hasConfig = false;
+    let hasPr = false;
     for (let i = 0; i < rest.length; i++) {
-        if (rest[i] === "--config") {
-            configPath = rest[++i];
-        } else if (rest[i] === "--pr") {
-            pr = Number(rest[++i]);
-        } else {
-            throw new Error(`unexpected argument '${rest[i]}'`);
+        const flag = rest[i];
+        if (flag !== "--config" && flag !== "--pr") {
+            throw new Error(`unexpected argument '${flag}'`);
         }
+        const value = rest[i + 1];
+        if (value === undefined) {
+            throw new Error(`missing value for '${flag}'`);
+        }
+        if (flag === "--config") {
+            if (hasConfig) {
+                throw new Error("duplicate '--config' argument");
+            }
+            hasConfig = true;
+            configPath = value;
+        } else {
+            if (hasPr) {
+                throw new Error("duplicate '--pr' argument");
+            }
+            hasPr = true;
+            pr = Number(value);
+        }
+        i++;
     }
-    if (command !== "doctor" && (!pr || !Number.isInteger(pr))) {
+    if (command !== "doctor" && (!Number.isSafeInteger(pr) || pr <= 0)) {
         throw new Error("--pr <number> is required");
     }
     return { command, configPath, pr };
+}
+
+function printDiagnostics(diagnostics: Diagnostic[]): void {
+    for (const diagnostic of diagnostics) {
+        process.stdout.write(`${diagnostic.level}: ${diagnostic.message}\n`);
+    }
 }
 
 async function main(): Promise<void> {
@@ -33,25 +56,24 @@ async function main(): Promise<void> {
     const config = loadConfig(configPath);
 
     if (command === "doctor") {
-        for (const diagnostic of doctor(config)) {
-            process.stdout.write(`${diagnostic.level}: ${diagnostic.message}\n`);
+        const diagnostics = doctor(config);
+        printDiagnostics(diagnostics);
+        if (diagnostics.some((d) => d.level === "error")) {
+            process.exitCode = 1;
         }
         return;
     }
     const adapter = createGhAdapter();
-    if (command === "plan") {
-        const result = await applyRelease(config, adapter, pr, {
-            dry_run: true,
-            doctor: true,
-        });
-        if (result.plan) {
-            process.stdout.write(`${formatPlan(result.plan)}\n`);
-        }
-        return;
-    }
-    const result = await applyRelease(config, adapter, pr, { doctor: true });
+    const result = await applyRelease(config, adapter, pr, {
+        doctor: true,
+        dry_run: command === "plan",
+    });
+    printDiagnostics(result.diagnostics);
     if (result.plan) {
         process.stdout.write(`${formatPlan(result.plan)}\n`);
+    }
+    if (result.diagnostics.some((d) => d.level === "error")) {
+        process.exitCode = 1;
     }
 }
 

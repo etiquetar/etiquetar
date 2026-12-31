@@ -3,7 +3,7 @@ export interface PullRequest {
     number: number;
     title: string;
     labels: string[];
-    /** Issue numbers referenced by `Closes #N`, `Fixes #N`, `Resolves #N`. */
+    /** Issue numbers closed by this PR, from platform metadata. */
     closesIssues: number[];
     merged: boolean;
     body: string;
@@ -30,7 +30,7 @@ export interface PlatformReader {
     getLatestTag(prefix: string): Promise<Tag | undefined>;
     getHeadSha(): Promise<string>;
     /** Whether an owner/maintainer applied the configured skip label. */
-    isSkipAuthorized?(number: number, label: string): Promise<boolean>;
+    isSkipAuthorized(number: number, label: string): Promise<boolean>;
 }
 
 /** Write side of the platform boundary (never called in dry-run). */

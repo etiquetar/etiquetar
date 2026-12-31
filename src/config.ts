@@ -5,6 +5,59 @@ import { z } from "zod";
 
 const impact = z.enum(["major", "minor", "patch"]);
 const source = z.enum(["pr", "issues"]);
+
+/**
+ * Reject quantifiers applied to a quantified group (e.g. `(a+)+`, `(a+){2,}`),
+ * which can backtrack exponentially. Skips escaped parens and character classes.
+ */
+const QUANTIFIER = /^[+*?]|\{\d*(?:,\d*)?\}/;
+
+function hasNestedQuantifiers(pattern: string): boolean {
+    let depth = 0;
+    const quantified: boolean[] = [];
+    for (let i = 0; i < pattern.length; i++) {
+        const char = pattern[i];
+        if (char === "\\") {
+            i++;
+            continue;
+        }
+        if (char === "[") {
+            const end = pattern.indexOf("]", i + 1);
+            i = end === -1 ? pattern.length : end;
+            continue;
+        }
+        if (char === "(") {
+            quantified.push(false);
+            depth++;
+            // Skip non-capturing group and lookaround/name prefixes.
+            if (pattern[i + 1] === "?") {
+                i += 2;
+                if (pattern[i] === "<") {
+                    i++;
+                }
+            }
+            continue;
+        }
+        if (char === ")" && depth > 0) {
+            const inner = quantified.pop() ?? false;
+            depth--;
+            const rest = pattern.slice(i + 1);
+            const outer = QUANTIFIER.test(rest);
+            if (inner && outer) {
+                return true;
+            }
+            if (depth > 0) {
+                quantified[depth - 1] = quantified[depth - 1] || inner || outer;
+            }
+            continue;
+        }
+        if (depth > 0 && QUANTIFIER.test(pattern.slice(i))) {
+            quantified[depth - 1] = true;
+        }
+    }
+    return false;
+}
+
 const versionPattern = z
     .strictObject({
         path: z.string().min(1),
@@ -17,12 +70,19 @@ const versionPattern = z
     })
     .superRefine((value, ctx) => {
         if (value.mode === "regexp") {
+            if (value.replacement === undefined) {
+                ctx.addIssue({
+                    code: "custom",
+                    message: `replacement is required when mode is regexp in '${value.path}'`,
+                    path: ["replacement"],
+                });
+            }
             try {
                 new RegExp(value.pattern, safeFlags(value.flags));
             } catch {
                 ctx.addIssue({ code: "custom", message: `invalid regexp in '${value.path}'` });
             }
-            if (/(?:\([^)]*[+*][^)]*\)[+*])/.test(value.pattern)) {
+            if (hasNestedQuantifiers(value.pattern)) {
                 ctx.addIssue({ code: "custom", message: "nested quantifiers are not allowed" });
             }
         }
@@ -35,49 +95,61 @@ function safeFlags(flags: string): string {
     return flags;
 }
 
+const labelSchema = z.strictObject({
+    major: z.string().min(1),
+    minor: z.string().min(1),
+    patch: z.string().min(1),
+});
+
+const releaseSchema = z.strictObject({
+    release_at: impact.nullable(),
+    labels: z.record(z.string(), z.string()).default({}),
+});
+
+const policiesSchema = z.strictObject({
+    sources: z.array(source).min(1),
+    tag_prefix: z.string().default("v"),
+    // Owner/maintainer label that explicitly bypasses versioning and release.
+    skip_version_label: z.string().min(1).default("skip-version"),
+});
+
+const filesSchema = z
+    .strictObject({
+        version_patterns: z.array(versionPattern).default([]),
+        decision_trace_file: z.string().nullable().default(null),
+        release_notes_file: z.string().nullable().default(null),
+        changelog_file: z.string().nullable().default(null),
+        apply_changes: z.boolean().default(true),
+    })
+    .prefault({});
+
+const distSchema = z
+    .strictObject({
+        command: z
+            .union([z.string(), z.array(z.string())])
+            .nullable()
+            .default(null),
+        dir: z.string().nullable().default(null),
+    })
+    .prefault({});
+
+const publishSchema = z
+    .strictObject({
+        create_tag: z.boolean().default(true),
+        create_release: z.boolean().default(true),
+        dry_run: z.boolean().default(false),
+        pr_comment: z.boolean().default(true),
+        pr_comment_marker: z.string().default("<!-- etiquetar:release-summary -->"),
+    })
+    .prefault({});
+
 export const workflowConfigSchema = z.strictObject({
-    label: z.strictObject({
-        major: z.string().min(1),
-        minor: z.string().min(1),
-        patch: z.string().min(1),
-    }),
-    release: z.strictObject({
-        release_at: impact.nullable(),
-        labels: z.record(z.string(), z.string()).default({}),
-    }),
-    policies: z.strictObject({
-        sources: z.array(source).min(1),
-        tag_prefix: z.string().default("v"),
-        // Owner/maintainer label that explicitly bypasses versioning and release.
-        skip_version_label: z.string().min(1).default("skip-version"),
-    }),
-    files: z
-        .strictObject({
-            version_patterns: z.array(versionPattern).default([]),
-            decision_trace_file: z.string().nullable().default(null),
-            release_notes_file: z.string().nullable().default(null),
-            changelog_file: z.string().nullable().default(null),
-            commit_changes: z.boolean().default(true),
-        })
-        .prefault({}),
-    dist: z
-        .strictObject({
-            command: z
-                .union([z.string(), z.array(z.string())])
-                .nullable()
-                .default(null),
-            dir: z.string().nullable().default(null),
-        })
-        .prefault({}),
-    publish: z
-        .strictObject({
-            create_tag: z.boolean().default(true),
-            create_release: z.boolean().default(true),
-            dry_run: z.boolean().default(false),
-            pr_comment: z.boolean().default(true),
-            pr_comment_marker: z.string().default("<!-- etiquetar:release-summary -->"),
-        })
-        .prefault({}),
+    label: labelSchema,
+    release: releaseSchema,
+    policies: policiesSchema,
+    files: filesSchema,
+    dist: distSchema,
+    publish: publishSchema,
 });
 
 export type WorkflowConfig = z.infer<typeof workflowConfigSchema>;
@@ -99,10 +171,15 @@ export function parseConfigDocument(source: string): Config {
         throw new Error("config must be a YAML object with a `workflow` key");
     }
     const parsed = configSchema.parse(document);
-    return {
-        workflow: parsed.workflow,
-        version: writeConfig(parsed.version),
-    };
+    try {
+        return {
+            workflow: parsed.workflow,
+            version: writeConfig(parsed.version),
+        };
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`invalid 'version' configuration: ${message}`, { cause: error });
+    }
 }
 
 /** Read a YAML configuration from an explicit path. */
