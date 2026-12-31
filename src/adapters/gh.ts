@@ -6,6 +6,15 @@ import { promisify } from "node:util";
 import type { Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js";
 
 const execFileAsync = promisify(execFile);
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+
+/** Parse newline-delimited JSON output from `gh api --paginate --jq`. */
+export function parseJsonLines(output: string): unknown[] {
+    return output
+        .split("\n")
+        .filter((line) => line.trim().length > 0)
+        .map((line) => JSON.parse(line) as unknown);
+}
 
 function commandError(action: string, error: unknown): Error {
     const detail = error instanceof Error ? error.message : String(error);
@@ -161,10 +170,7 @@ export function createGhAdapter(): PlatformAdapter {
                     "--jq",
                     ".[] | .name",
                 ]);
-                labels = output
-                    .split("\n")
-                    .filter(Boolean)
-                    .map((line) => JSON.parse(line) as string);
+                labels = parseJsonLines(output) as string[];
             } catch {
                 return false;
             }
@@ -175,13 +181,13 @@ export function createGhAdapter(): PlatformAdapter {
                 timeline
                     .filter((event) => event.event === "labeled" && event.label?.name === label)
                     .map((event) => event.actor?.login)
-                    .filter((actor): actor is string => Boolean(actor)),
+                    .filter((actor): actor is string => Boolean(actor) && GITHUB_LOGIN.test(actor)),
             );
             for (const actor of actors) {
                 try {
                     const permission = await gh([
                         "api",
-                        `repos/{owner}/{repo}/collaborators/${actor}/permission`,
+                        `repos/{owner}/{repo}/collaborators/${encodeURIComponent(actor)}/permission`,
                         "--jq",
                         ".permission",
                     ]);
@@ -242,10 +248,7 @@ export function createGhAdapter(): PlatformAdapter {
                 "--jq",
                 ".[] | {id: .id, body: .body}",
             ]);
-            const comments = json
-                .split("\n")
-                .filter(Boolean)
-                .map((line) => JSON.parse(line) as { id: string; body: string });
+            const comments = parseJsonLines(json) as Array<{ id: string; body: string }>;
             const found = comments.find((comment) => comment.body.includes(marker));
             if (found) {
                 await gh([
