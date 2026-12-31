@@ -82,12 +82,9 @@ text file; package publishing stays in each repository's own workflow.
 order and only the first source _with a decision hit_ decides, with no
 fallthrough afterwards (see "terminal" below). The canonical names are
 `pr_title`, `pr_labels` and `issues_labels`; legacy `pr` and `issues` are
-accepted as aliases for `pr_labels` and `issues_labels`, and the legacy
-source value `pr_name` is accepted and normalized to `pr_title`. Duplicate
-sources after alias normalization are rejected at parse time (e.g.
-`[pr_name, pr_title]`, `[pr, pr_labels]` or `[issues, issues_labels]`).
-Likewise the legacy YAML key `workflow.pr_name` is accepted as an alias for
-`workflow.pr_title`; setting both keys is rejected.
+accepted as aliases for `pr_labels` and `issues_labels`. Duplicate sources
+after alias normalization are rejected at parse time (e.g. `[pr, pr_labels]`
+or `[issues, issues_labels]`).
 
 - `pr_title` matches the case-insensitive regex patterns in
   `workflow.pr_title.major` / `minor` / `patch` (each list defaults to empty)

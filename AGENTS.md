@@ -46,11 +46,9 @@
   or `issues_labels` (labels collected only from issues the PR closes via
   `Closes`/`Fixes`/`Resolves #N` in the PR body, deduplicated, inaccessible
   ones silently skipped; using it triggers fetching those issues). Legacy
-  `pr`/`issues` stay accepted as aliases for `pr_labels`/`issues_labels`, and
-  the legacy source value `pr_name` is accepted and normalized to `pr_title`,
-  but duplicates after alias normalization (`[pr_name, pr_title]`,
-  `[pr, pr_labels]`, `[issues, issues_labels]`, exact repeats) are rejected
-  at parse. Only a source with
+  `pr`/`issues` stay accepted as aliases for `pr_labels`/`issues_labels`, but
+  duplicates after alias normalization (`[pr, pr_labels]`, `[issues,
+  issues_labels]`, exact repeats) are rejected at parse. Only a source with
   no hit is skipped: ambiguity in the deciding source and a below-minimum
   hit are both terminal (no fallthrough, and an authorized skip label cannot
   bypass either). With no decision anywhere, the run fails with
@@ -58,11 +56,9 @@
   (default `skip-version`) which succeeds with no plan, and a dry-run missing
   decision, which is swallowed and returns no plan.
 - `workflow.pr_title` holds `major`/`minor`/`patch` lists (default empty) of
-  case-insensitive regexps matched against the PR title. The legacy YAML key
-  `workflow.pr_name` is accepted as an alias for `workflow.pr_title`;
-  setting both is rejected at parse. Patterns are validated at parse
-  (1–500 chars, must compile, nested quantifiers rejected) even when unused,
-  but are inert unless `pr_title` is in `policies.sources`.
+  case-insensitive regexps matched against the PR title. Patterns are
+  validated at parse (1–500 chars, must compile, nested quantifiers rejected)
+  even when unused, but are inert unless `pr_title` is in `policies.sources`.
   Title matches yield impacts only (release formats come only from labels)
   and obey the normal ambiguity and `release_at` rules.
 - `workflow.release.release_at` is required with no default; `null` is only

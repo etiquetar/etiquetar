@@ -62,10 +62,7 @@ workflow:
     # VersionChangeError, and release_at may still keep a below-minimum
     # impact from authorizing a release. The matched pattern strings
     # themselves (deduplicated) are the evidence labels recorded for a
-    # `pr_title` decision. Legacy aliases: the source value `pr_name` is
-    # accepted and normalized to `pr_title`, and the YAML key
-    # `workflow.pr_name` is accepted as an alias for `workflow.pr_title`
-    # (setting both keys is rejected at parse). Conventional commits example:
+    # `pr_title` decision. Conventional commits example:
     # pr_title:
     #     major: ['^[a-z]+(\([^)]*\))?!:']
     #     minor: ['^feat(\([^)]*\))?:']
@@ -98,11 +95,9 @@ workflow:
         # using it triggers fetching those issues). For the label sources a
         # decision is any impact or release label; for `pr_title` it is any
         # matching title pattern. Legacy `pr` and `issues` are still accepted
-        # as aliases for `pr_labels` and `issues_labels`, and the legacy
-        # source value `pr_name` is accepted and normalized to `pr_title`,
-        # but duplicates after alias normalization are rejected at parse
-        # time — [pr_name, pr_title], [pr, pr_labels], [issues,
-        # issues_labels] and exact repeats all fail. Examples:
+        # as aliases for `pr_labels` and `issues_labels`, but duplicates after
+        # alias normalization are rejected at parse time — [pr, pr_labels],
+        # [issues, issues_labels] and exact repeats all fail. Examples:
         # [pr_title, pr_labels, issues_labels], or just [pr_labels] as below.
         #
         # Only a source with NO hit is skipped. The first source with a hit
