@@ -10,8 +10,9 @@ export type Source = "pr_name" | "pr_labels" | "issues_labels";
 /** Decision source; legacy `pr`/`issues` aliases normalize to canonical names. */
 const source = z
     .enum(["pr_name", "pr_labels", "issues_labels", "pr", "issues"])
-    .transform((value): Source =>
-        value === "pr" ? "pr_labels" : value === "issues" ? "issues_labels" : value,
+    .transform(
+        (value): Source =>
+            value === "pr" ? "pr_labels" : value === "issues" ? "issues_labels" : value,
     );
 
 /**

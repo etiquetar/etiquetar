@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Source, parseConfigDocument } from "./config.js";
+import { parseConfigDocument, type Source } from "./config.js";
 
 const baseWorkflow = `    label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: null }
@@ -229,9 +229,9 @@ patch: ["^fix"]
             thrown = error;
         }
         const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
-        expect(
-            issues?.some((issue) => issue.path.join(".") === "workflow.pr_name.major.0"),
-        ).toBe(true);
+        expect(issues?.some((issue) => issue.path.join(".") === "workflow.pr_name.major.0")).toBe(
+            true,
+        );
     });
 
     it("rejects nested quantifiers such as (a+){2,}", () => {
