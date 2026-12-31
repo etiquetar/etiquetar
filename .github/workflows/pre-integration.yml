@@ -1,20 +1,21 @@
 name: Pre-integration
 
-# Read-only gate: validates the etiquetar configuration with `doctor`. It never
-# writes files, tags or releases, and needs no write token. It runs on pull
-# requests and on demand so configuration problems surface before merge.
+# Read-only gate on pull requests. The doctor validates the etiquetar config and
+# blocks on errors. The checklist comment is posted only for pull requests from
+# this repository: GITHUB_TOKEN is read-only for forks, so those runs skip it.
+# No tags, releases or commits are created here.
 
 on:
     pull_request:
         types: [opened, synchronize, reopened]
-    workflow_dispatch:
 
 concurrency:
-    group: pre-integration-${{ github.event.pull_request.number || github.ref }}
+    group: pre-integration-${{ github.event.pull_request.number }}
     cancel-in-progress: true
 
 permissions:
     contents: read
+    pull-requests: write
 
 jobs:
     doctor:
@@ -39,3 +40,11 @@ jobs:
 
             - name: Doctor (read-only)
               run: node dist/cli.mjs doctor --config .github/etiquetar.yml
+
+            - name: Checklist comment
+              if: github.event.pull_request.head.repo.full_name == github.repository
+              uses: ./
+              with:
+                  config: .github/etiquetar.yml
+                  doctor: "false"
+                  pr_comment: "true"
