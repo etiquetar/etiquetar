@@ -3,6 +3,7 @@ node_modules/
 
 # Build output: generated at runtime by the action, never committed.
 dist/
+.etiquetar-cli/
 *.tsbuildinfo
 
 # Test coverage
