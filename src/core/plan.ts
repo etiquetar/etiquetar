@@ -50,7 +50,7 @@ function normalize(labels: string[]): string[] {
 }
 
 interface SourceMatch {
-    /** Evidence for the decision: normalized labels, or matched `pr_name` patterns (deduped). */
+    /** Evidence for the decision: normalized labels, or matched `pr_title` patterns (deduped). */
     labels: string[];
     impacts: Impact[];
     formats: string[];
@@ -62,7 +62,7 @@ interface SourceMatch {
  * Collect decision hits from one source. `pr_labels`/`issues_labels` match
  * impact and release-format label names against normalized labels (PR labels,
  * or flattened labels collected from the issues closed by the PR).
- * `pr_name` matches the PR title case-insensitively against the configured
+ * `pr_title` matches the PR title case-insensitively against the configured
  * per-impact patterns; its evidence labels are the matched pattern strings
  * (deduped) and it never yields release formats.
  */
@@ -71,14 +71,14 @@ function matchSource(
     signals: Signals,
     impactLabels: Record<Impact, string>,
     releaseLabels: Record<string, string>,
-    prName: Record<Impact, string[]>,
+    prTitle: Record<Impact, string[]>,
 ): SourceMatch {
-    if (source === "pr_name") {
+    if (source === "pr_title") {
         const impacts: Impact[] = [];
         const labels: string[] = [];
         const conflicts: string[] = [];
         for (const impact of IMPACT_ORDER) {
-            const matched = [...new Set(prName[impact] ?? [])].filter((pattern) =>
+            const matched = [...new Set(prTitle[impact] ?? [])].filter((pattern) =>
                 new RegExp(pattern, "i").test(signals.pr.title),
             );
             if (matched.length > 0) {
@@ -113,13 +113,13 @@ function matchSource(
 /**
  * Decide a single change from the first source (in policy order) that has at
  * least one decision hit: an impact or release-format label for
- * `pr_labels`/`issues_labels`, or a matching title pattern for `pr_name`
+ * `pr_labels`/`issues_labels`, or a matching title pattern for `pr_title`
  * (see `matchSource`). A source with more than one distinct impact category,
  * more than one release format, or both an impact and a format hit is
  * ambiguous and throws VersionChangeError with reason `"ambiguous"` (before
  * `release_at` gating, without fallthrough, and regardless of an authorized
  * skip label) listing the source and all conflicts (label names, or for
- * `pr_name` each matched impact with its pattern(s)). Distinct matched
+ * `pr_title` each matched impact with its pattern(s)). Distinct matched
  * formats are counted (`formats.length`), so two formats sharing one label
  * value are still ambiguous. Otherwise the single impact or format hit must
  * meet the `release_at` minimum impact (no impact hit counts as `patch`).
@@ -128,19 +128,19 @@ function matchSource(
  * below `release_at`, this throws VersionChangeError with reason
  * `"below-minimum"` naming the source, hit and minimum instead of falling
  * through to later sources. Only a source with no hit is skipped. When
- * `release_at` is `null`, an impact hit (label or `pr_name` pattern) never
+ * `release_at` is `null`, an impact hit (label or `pr_title` pattern) never
  * authorizes a release (reason `"below-minimum"`; only release format labels
  * authorize a release), while a format label still decides.
  *
- * For `pr_name`, `Decision.labels` are the matched pattern strings
- * (evidence, deduped) and `Decision.sources` is `["pr_name"]`.
+ * For `pr_title`, `Decision.labels` are the matched pattern strings
+ * (evidence, deduped) and `Decision.sources` is `["pr_title"]`.
  *
  * With no decision and an authorized skip label, returns `skip`. Otherwise
  * throws VersionChangeError with reason `"missing"` so the owner/maintainer
  * must decide explicitly.
  */
 export function decideChange(config: Config, signals: Signals, skipAuthorized: boolean): Decision {
-    const { label, pr_name: prName, release, policies } = config.workflow;
+    const { label, pr_title: prTitle, release, policies } = config.workflow;
     const impactLabels: Record<Impact, string> = {
         major: label.major.toLowerCase(),
         minor: label.minor.toLowerCase(),
@@ -152,7 +152,7 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
     const minimum = release.release_at === null ? null : IMPACT_ORDER.indexOf(release.release_at);
 
     for (const source of policies.sources) {
-        const match = matchSource(source, signals, impactLabels, releaseLabels, prName);
+        const match = matchSource(source, signals, impactLabels, releaseLabels, prTitle);
         const { labels, impacts, formats } = match;
         if (impacts.length + formats.length === 0) {
             continue;
@@ -165,8 +165,8 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
         }
         const impact = impacts[0];
         if (impact) {
-            // For pr_name the evidence labels are the matched patterns for this impact.
-            const hit = source === "pr_name" ? labels.join(", ") : impactLabels[impact];
+            // For pr_title the evidence labels are the matched patterns for this impact.
+            const hit = source === "pr_title" ? labels.join(", ") : impactLabels[impact];
             if (release.release_at === null) {
                 throw new VersionChangeError(
                     `version label in source '${source}': '${hit}' is below the release_at minimum 'null': ` +

@@ -47,14 +47,14 @@ function pr(labels: string[], title = "Example change"): PullRequest {
     };
 }
 
-function prNameConfig(
+function prTitleConfig(
     sources: string,
     releaseAt = "patch",
 ): ReturnType<typeof parseConfigDocument> {
     return parseConfigDocument(`
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
-    pr_name:
+    pr_title:
         major: ["^breaking", "^feat!:"]
         minor: ["^feat:"]
         patch: ["^fix:"]
@@ -537,14 +537,14 @@ version:
         ).toBe("below-minimum");
     });
 
-    it("matches pr_name title patterns for major, minor and patch, case-insensitively", () => {
-        const named = prNameConfig("pr_name");
+    it("matches pr_title title patterns for major, minor and patch, case-insensitively", () => {
+        const named = prTitleConfig("pr_title");
         expect(
             decideChange(named, { pr: pr([], "FEAT!: drop the old API"), issues: [] }, false),
         ).toEqual({
             kind: "change",
             change: { bump: "major" },
-            sources: ["pr_name"],
+            sources: ["pr_title"],
             labels: ["^feat!:"],
         });
         expect(
@@ -552,7 +552,7 @@ version:
         ).toEqual({
             kind: "change",
             change: { bump: "major" },
-            sources: ["pr_name"],
+            sources: ["pr_title"],
             labels: ["^breaking"],
         });
         expect(
@@ -560,7 +560,7 @@ version:
         ).toEqual({
             kind: "change",
             change: { bump: "minor" },
-            sources: ["pr_name"],
+            sources: ["pr_title"],
             labels: ["^feat:"],
         });
         expect(
@@ -568,13 +568,13 @@ version:
         ).toEqual({
             kind: "change",
             change: { bump: "patch" },
-            sources: ["pr_name"],
+            sources: ["pr_title"],
             labels: ["^fix:"],
         });
     });
 
-    it("falls through a pr_name source with no title match to the next source", () => {
-        const namedFirst = prNameConfig("pr_name, pr_labels, issues_labels");
+    it("falls through a pr_title source with no title match to the next source", () => {
+        const namedFirst = prTitleConfig("pr_title, pr_labels, issues_labels");
         expect(
             decideChange(namedFirst, { pr: pr(["feature"], "chore: tidy up"), issues: [] }, false),
         ).toEqual({
@@ -600,16 +600,16 @@ version:
         });
     });
 
-    it("rejects a pr_name title matching two impacts as ambiguous, naming patterns", () => {
+    it("rejects a pr_title title matching two impacts as ambiguous, naming patterns", () => {
         const overlapping = parseConfigDocument(`
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
-    pr_name:
+    pr_title:
         major: ["breaking", "breaking"]
         minor: ["feat"]
         patch: ["fix"]
     release: { release_at: patch, labels: {} }
-    policies: { sources: [pr_name], tag_prefix: v }
+    policies: { sources: [pr_title], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -619,22 +619,22 @@ version: { format: "{major}.{minor}.{patch}" }
             decideChange(overlapping, { pr: pr([], "feat: breaking change"), issues: [] }, false),
         );
         expect(error.reason).toBe("ambiguous");
-        expect(error.message).toContain("source 'pr_name'");
+        expect(error.message).toContain("source 'pr_title'");
         expect(error.message).toContain("minor (feat)");
         expect(error.message).toContain("major (breaking)");
         expect(error.message).not.toContain("breaking, breaking");
     });
 
-    it("throws below-minimum for a pr_name hit without falling through", () => {
-        const minorOnly = prNameConfig("pr_name, pr_labels", "minor");
+    it("throws below-minimum for a pr_title hit without falling through", () => {
+        const minorOnly = prTitleConfig("pr_title, pr_labels", "minor");
         const error = catchVersionError(() =>
             decideChange(minorOnly, { pr: pr(["breaking"], "fix: something"), issues: [] }, false),
         );
         expect(error.reason).toBe("below-minimum");
-        expect(error.message).toContain("source 'pr_name'");
+        expect(error.message).toContain("source 'pr_title'");
         expect(error.message).toContain("^fix:");
         expect(error.message).toContain("minor");
-        const nullReleaseAt = prNameConfig("pr_name, pr_labels", "null");
+        const nullReleaseAt = prTitleConfig("pr_title, pr_labels", "null");
         const nullError = catchVersionError(() =>
             decideChange(
                 nullReleaseAt,
@@ -643,15 +643,15 @@ version: { format: "{major}.{minor}.{patch}" }
             ),
         );
         expect(nullError.reason).toBe("below-minimum");
-        expect(nullError.message).toContain("source 'pr_name'");
+        expect(nullError.message).toContain("source 'pr_title'");
         expect(nullError.message).toContain("^feat:");
         expect(nullError.message).toContain("null");
     });
 
-    it("respects priority order among pr_name, pr_labels and issues_labels", () => {
+    it("respects priority order among pr_title, pr_labels and issues_labels", () => {
         expect(
             decideChange(
-                prNameConfig("pr_name, pr_labels, issues_labels"),
+                prTitleConfig("pr_title, pr_labels, issues_labels"),
                 {
                     pr: pr(["breaking"], "feat: add an export"),
                     issues: [{ number: 7, title: "Issue", labels: ["fix"] }],
@@ -661,12 +661,12 @@ version: { format: "{major}.{minor}.{patch}" }
         ).toEqual({
             kind: "change",
             change: { bump: "minor" },
-            sources: ["pr_name"],
+            sources: ["pr_title"],
             labels: ["^feat:"],
         });
         expect(
             decideChange(
-                prNameConfig("pr_labels, issues_labels, pr_name"),
+                prTitleConfig("pr_labels, issues_labels, pr_title"),
                 {
                     pr: pr(["fix"], "feat!: drop the old API"),
                     issues: [{ number: 7, title: "Issue", labels: ["breaking"] }],
@@ -681,7 +681,7 @@ version: { format: "{major}.{minor}.{patch}" }
         });
         expect(
             decideChange(
-                prNameConfig("issues_labels, pr_name, pr_labels"),
+                prTitleConfig("issues_labels, pr_title, pr_labels"),
                 {
                     pr: pr(["fix"], "feat!: drop the old API"),
                     issues: [{ number: 7, title: "Issue", labels: ["feature"] }],
@@ -728,11 +728,36 @@ version: { format: "{major}.{minor}.{patch}" }
         });
     });
 
+    it("normalizes the legacy pr_name source in YAML to pr_title", () => {
+        const legacy = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    pr_title:
+        major: ["^breaking"]
+        minor: ["^feat:"]
+        patch: ["^fix:"]
+    release: { release_at: patch, labels: {} }
+    policies: { sources: [pr_name], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version: { format: "{major}.{minor}.{patch}" }
+`);
+        expect(
+            decideChange(legacy, { pr: pr([], "feat: add an export"), issues: [] }, false),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "minor" },
+            sources: ["pr_title"],
+            labels: ["^feat:"],
+        });
+    });
+
     it("does not derive release formats from the PR title", () => {
-        const named = prNameConfig("pr_name");
+        const named = prTitleConfig("pr_title");
         expect(
             decideChange(named, { pr: pr([], "feat: release:rc polish"), issues: [] }, false),
-        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr_name"] });
+        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr_title"] });
         const error = catchVersionError(() =>
             decideChange(named, { pr: pr([], "release:rc"), issues: [] }, false),
         );
