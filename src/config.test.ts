@@ -15,6 +15,15 @@ function parseFiles(body: string) {
     return parseConfigDocument(`workflow:\n${baseWorkflow}    files:\n${indented}\n`);
 }
 
+function parsePublish(body: string) {
+    const indented = body
+        .trim()
+        .split("\n")
+        .map((line) => `        ${line}`)
+        .join("\n");
+    return parseConfigDocument(`workflow:\n${baseWorkflow}    publish:\n${indented}\n`);
+}
+
 describe("versionPattern validation", () => {
     it("rejects mode: regexp without replacement on path ['replacement']", () => {
         const source = `
@@ -81,5 +90,65 @@ describe("files.apply_changes", () => {
     it("parses false and defaults to true when omitted", () => {
         expect(parseFiles("apply_changes: false").workflow.files.apply_changes).toBe(false);
         expect(parseFiles("{}").workflow.files.apply_changes).toBe(true);
+    });
+});
+
+describe("publish validation", () => {
+    it("rejects create_release: true when create_tag: false", () => {
+        expect(() =>
+            parsePublish(`
+create_tag: false
+create_release: true
+`),
+        ).toThrowError(/create_release requires create_tag: true/);
+
+        let thrown: unknown;
+        try {
+            parsePublish(`
+create_tag: false
+create_release: true
+`);
+        } catch (error) {
+            thrown = error;
+        }
+        const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
+        expect(
+            issues?.some(
+                (issue) => issue.path.join(".") === "workflow.publish.create_release",
+            ),
+        ).toBe(true);
+    });
+
+    it("accepts create_release: false when create_tag: false", () => {
+        const config = parsePublish(`
+create_tag: false
+create_release: false
+`);
+        expect(config.workflow.publish.create_tag).toBe(false);
+        expect(config.workflow.publish.create_release).toBe(false);
+    });
+
+    it("rejects an empty pr_comment_marker", () => {
+        expect(() => parsePublish('pr_comment_marker: ""')).toThrowError();
+    });
+
+    it("rejects a pr_comment_marker containing only whitespace", () => {
+        expect(() => parsePublish('pr_comment_marker: "   "')).toThrowError(
+            /pr_comment_marker must not be only whitespace/,
+        );
+    });
+
+    it("rejects a pr_comment_marker containing a newline", () => {
+        expect(() => parsePublish('pr_comment_marker: "first\\nsecond"')).toThrowError(
+            /pr_comment_marker must not contain a newline/,
+        );
+        expect(() => parsePublish('pr_comment_marker: "first\\rsecond"')).toThrowError(
+            /pr_comment_marker must not contain a newline/,
+        );
+    });
+
+    it("accepts a single-line pr_comment_marker", () => {
+        const config = parsePublish('pr_comment_marker: "<!-- custom -->"');
+        expect(config.workflow.publish.pr_comment_marker).toBe("<!-- custom -->");
     });
 });

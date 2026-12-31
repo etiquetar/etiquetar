@@ -139,7 +139,30 @@ const publishSchema = z
         create_release: z.boolean().default(true),
         dry_run: z.boolean().default(false),
         pr_comment: z.boolean().default(true),
-        pr_comment_marker: z.string().default("<!-- etiquetar:release-summary -->"),
+        pr_comment_marker: z.string().min(1).default("<!-- etiquetar:release-summary -->"),
+    })
+    .superRefine((value, ctx) => {
+        if (value.create_release && !value.create_tag) {
+            ctx.addIssue({
+                code: "custom",
+                message: "create_release requires create_tag: true",
+                path: ["create_release"],
+            });
+        }
+        if (value.pr_comment_marker.includes("\n") || value.pr_comment_marker.includes("\r")) {
+            ctx.addIssue({
+                code: "custom",
+                message: "pr_comment_marker must not contain a newline",
+                path: ["pr_comment_marker"],
+            });
+        }
+        if (value.pr_comment_marker.trim() === "") {
+            ctx.addIssue({
+                code: "custom",
+                message: "pr_comment_marker must not be only whitespace",
+                path: ["pr_comment_marker"],
+            });
+        }
     })
     .prefault({});
 
