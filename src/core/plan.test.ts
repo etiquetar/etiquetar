@@ -621,8 +621,8 @@ version:
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     pr_title:
-        major: ["breaking", "breaking"]
-        minor: ["feat"]
+        major: ["breaking", "breaking", ".*breaking.*"]
+        minor: ["feat", ".*feat.*"]
         patch: ["fix"]
     release: { release_at: patch, labels: {} }
     policies: { sources: [pr_title], tag_prefix: v }
@@ -636,8 +636,8 @@ version: { format: "{major}.{minor}.{patch}" }
         );
         expect(error.reason).toBe("ambiguous");
         expect(error.message).toContain("source 'pr_title'");
-        expect(error.message).toContain("minor (feat)");
-        expect(error.message).toContain("major (breaking)");
+        expect(error.message).toContain(".*feat.*");
+        expect(error.message).toContain(".*breaking.*");
         expect(error.message).not.toContain("breaking, breaking");
     });
 
@@ -750,7 +750,7 @@ workflow:
     label: { major: breaking, minor: feature, patch: fix }
     pr_title:
         major: []
-        minor: ["needle"]
+        minor: [".*needle.*"]
         patch: []
     release: { release_at: minor, labels: {} }
     policies: { sources: [pr_title], tag_prefix: v }
@@ -790,7 +790,7 @@ version: { format: "{major}.{minor}.{patch}" }
             kind: "change",
             change: { bump: "minor" },
             sources: ["pr_title"],
-            labels: ["needle"],
+            labels: [".*needle.*"],
         });
         // A long title whose match is early still matches after truncation.
         expect(
@@ -862,5 +862,42 @@ describe("collectIssues", () => {
             return { number, title: `Issue ${number}`, labels: [] };
         });
         await expect(collectIssues(failing, readIssue)).rejects.toThrow(/rate limit/i);
+    });
+});
+
+describe("pr_title plain prefixes in decideChange", () => {
+    const config = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: patch }
+    policies: { sources: [pr_title] }
+    pr_title:
+        major: ["!", "breaking"]
+        minor: ["feat"]
+        patch: ["fix"]
+version: {}
+`);
+    const decision = (title: string) =>
+        decideChange(config, { pr: pr([], title), issues: [] }, false);
+
+    it("matches scoped, uppercase and breaking titles without matching lookalikes", () => {
+        expect(decision("feat(ui): add button")).toMatchObject({ change: { bump: "minor" } });
+        expect(decision("FEAT: add button")).toMatchObject({ change: { bump: "minor" } });
+        expect(decision("fix: correct typo")).toMatchObject({ change: { bump: "patch" } });
+        expect(decision("feat!: drop legacy")).toMatchObject({ change: { bump: "major" } });
+        expect(decision("breaking: change contract")).toMatchObject({ change: { bump: "major" } });
+        const strict = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: minor }
+    policies: { sources: [pr_title] }
+    pr_title: { minor: ["feat"], patch: ["fix"] }
+version: {}
+`);
+        expect(
+            catchVersionError(() =>
+                decideChange(strict, { pr: pr([], "feature: not a feat"), issues: [] }, false),
+            ).reason,
+        ).toBe("missing");
     });
 });

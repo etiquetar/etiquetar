@@ -147,10 +147,22 @@ const labelSchema = z.strictObject({
     patch: z.string().min(1),
 });
 
+/** Expand a plain prefix (`feat`, `fix`, `!`) into a Conventional Commits regex. */
+export function expandPrTitlePattern(value: string): string {
+    if (value === "!") {
+        return "^(?:[a-z]+(?:\\([^)]*\\))?)?!:";
+    }
+    if (/^[A-Za-z0-9_-]+$/.test(value)) {
+        return `^${value}(?:\\([^)]*\\))?:`;
+    }
+    return value;
+}
+
 const prTitlePattern = z
     .string()
     .min(1)
     .max(500)
+    .transform(expandPrTitlePattern)
     .superRefine((value, ctx) => {
         try {
             new RegExp(value, "i");
