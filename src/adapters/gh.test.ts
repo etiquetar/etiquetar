@@ -17,7 +17,7 @@ vi.mock("node:child_process", () => ({
 
 /** Mock `spawn("gh", args)` so stdout is delivered and `close` fires with code 0. */
 function ghRespond(stdoutByArgs: (args: string[]) => string): void {
-    spawn.mockImplementation((command: string, args: string[]) => {
+    spawn.mockImplementation((_command: string, args: string[]) => {
         const child = new EventEmitter() as EventEmitter & {
             stdout: Readable;
             stderr: Readable;
@@ -89,7 +89,7 @@ describe("createGhAdapter", () => {
         ghRespond((args) => {
             if (args.some((arg) => arg.includes("/timeline"))) return timeline;
             if (args.some((arg) => arg.includes("/labels"))) return labels;
-            if (args.some((arg) => arg.includes("/collaborators/"))) return '"admin"';
+            if (args.some((arg) => arg.includes("/collaborators/"))) return "admin";
             return "";
         });
 
@@ -115,7 +115,7 @@ describe("createGhAdapter", () => {
         ghRespond((args) => {
             if (args.some((arg) => arg.includes("/timeline"))) return timeline;
             if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
-            return '"maintain"';
+            return "maintain";
         });
 
         expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);

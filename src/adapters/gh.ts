@@ -181,7 +181,10 @@ export function createGhAdapter(): PlatformAdapter {
                 timeline
                     .filter((event) => event.event === "labeled" && event.label?.name === label)
                     .map((event) => event.actor?.login)
-                    .filter((actor): actor is string => Boolean(actor) && GITHUB_LOGIN.test(actor)),
+                    .filter(
+                        (actor): actor is string =>
+                            actor !== undefined && GITHUB_LOGIN.test(actor),
+                    ),
             );
             for (const actor of actors) {
                 try {
