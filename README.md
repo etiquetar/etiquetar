@@ -11,8 +11,9 @@ The package is ESM-only and requires Node.js >= 22.
 See [`docs/etiquetar.yml`](docs/etiquetar.yml) for the documented, live
 configuration. The file has four groups:
 
-- `label`, `release`, `policies` — decide the version from labels (impact
-  `major`/`minor`/`patch` or prerelease formats from `version.formats`).
+- `label`, `pr_name`, `release`, `policies` — decide the version from PR
+  labels, referenced-issue labels and PR title patterns (`pr_name`): an impact
+  `major`/`minor`/`patch` or prerelease formats from `version.formats`.
 - `files` — literal/regexp `version_patterns`, trace/notes/changelog files and
   `apply_changes` for the files that belong in git.
 - `dist` — optional `command` (shell commands) and `dir`; the generated output
@@ -40,12 +41,36 @@ more distinct decision labels are ambiguous and fail with `VersionChangeError`
 listing the conflicting labels. Ambiguity is checked before `release_at`, so
 conflicts fail regardless of minimum impact.
 
-`policies.sources` is a priority order, not a union: the first source with any
-impact or release label must be unambiguous and decides the version, with no
-fallthrough to later sources. If no source has a decision label, an
+`policies.sources` is a priority order, not a union: the first source with a
+decision must be unambiguous and decides the version, with no fallthrough to
+later sources. The canonical source names are `pr_name`, `pr_labels` and
+`issues_labels`; legacy `pr` and `issues` are still accepted as aliases for
+`pr_labels` and `issues_labels`. If no source decides, an
 owner/maintainer-authorized `policies.skip_version_label` (default
 `skip-version`) bypasses versioning; otherwise the run fails with
 `VersionChangeError`. Authorized skip-version cannot bypass label conflicts.
+
+- `pr_name` matches the case-insensitive regex patterns in
+  `workflow.pr_name.major` / `minor` / `patch` (each list defaults to empty)
+  against the PR title. A title match yields only an impact; release formats
+  still come only from labels. Title matches obey the normal ambiguity and
+  `release_at` rules.
+- `pr_labels` reads the PR's labels.
+- `issues_labels` collects labels from issues referenced by the PR and
+  triggers fetching those referenced issues.
+
+For example, a conventional-commits repository can decide from the PR title
+first, then PR labels, then referenced-issue labels:
+
+```yaml
+workflow:
+    pr_name:
+        major: ['^[a-z]+(\([^)]*\))?!:']
+        minor: ['^feat(\([^)]*\))?:']
+        patch: ['^fix(\([^)]*\))?:']
+    policies:
+        sources: [pr_name, pr_labels, issues_labels]
+```
 
 ## GitHub Action
 
