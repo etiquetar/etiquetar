@@ -246,7 +246,12 @@ describe("action workflow_dispatch PR resolution", () => {
         await runAction({ ref: "refs/heads/main" }, { omitPr: true });
         expect(execFileSync).toHaveBeenCalledWith(
             "gh",
-            expect.arrayContaining(["pr", "list", "--search", "abc123sha"]),
+            [
+                "api",
+                "repos/{owner}/{repo}/commits/abc123sha/pulls",
+                "--jq",
+                "[.[] | select(.merged_at != null)][0].number // 0",
+            ],
             expect.anything(),
         );
         expect(applyRelease).toHaveBeenCalledWith(
@@ -255,5 +260,76 @@ describe("action workflow_dispatch PR resolution", () => {
             99,
             expect.anything(),
         );
+    });
+});
+
+describe("action push PR resolution", () => {
+    it("skips the release with exit 0 on push when no merged PR is found for the commit", async () => {
+        // GITHUB_EVENT_NAME is "push" (set in beforeEach).
+        execFileSync.mockImplementation((command: string) =>
+            command === "git" ? "abc123sha\n" : "0\n",
+        );
+        const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        try {
+            await runAction({ ref: "refs/heads/main" }, { omitPr: true });
+            expect(execFileSync).toHaveBeenCalledWith(
+                "gh",
+                [
+                    "api",
+                    "repos/{owner}/{repo}/commits/abc123sha/pulls",
+                    "--jq",
+                    "[.[] | select(.merged_at != null)][0].number // 0",
+                ],
+                expect.anything(),
+            );
+            expect(write).toHaveBeenCalledWith(
+                "no merged pull request found for this commit; skipping\n",
+            );
+            expect(applyRelease).not.toHaveBeenCalled();
+            expect(checkPr).not.toHaveBeenCalled();
+            expect(process.exitCode).not.toBe(1);
+        } finally {
+            write.mockRestore();
+            process.exitCode = 0;
+        }
+    });
+
+    it("skips the release on push when the commits/pulls lookup fails", async () => {
+        execFileSync.mockImplementation((command: string) => {
+            if (command === "git") {
+                return "abc123sha\n";
+            }
+            throw new Error("gh api failed");
+        });
+        const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        try {
+            await runAction({ ref: "refs/heads/main" }, { omitPr: true });
+            expect(write).toHaveBeenCalledWith(
+                "no merged pull request found for this commit; skipping\n",
+            );
+            expect(applyRelease).not.toHaveBeenCalled();
+            expect(checkPr).not.toHaveBeenCalled();
+            expect(process.exitCode).not.toBe(1);
+        } finally {
+            write.mockRestore();
+            process.exitCode = 0;
+        }
+    });
+
+    it("still throws on a PR event with no pull request number", async () => {
+        process.env.GITHUB_EVENT_NAME = "pull_request";
+        const error = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await runAction({ pull_request: {} }, { omitPr: true });
+            expect(error).toHaveBeenCalledWith(
+                "no pull request found for this event; set INPUT_PR or GH_TOKEN",
+            );
+            expect(process.exitCode).toBe(1);
+            expect(applyRelease).not.toHaveBeenCalled();
+            expect(checkPr).not.toHaveBeenCalled();
+        } finally {
+            process.exitCode = 0;
+            error.mockRestore();
+        }
     });
 });
