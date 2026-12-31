@@ -182,8 +182,7 @@ export function createGhAdapter(): PlatformAdapter {
                     .filter((event) => event.event === "labeled" && event.label?.name === label)
                     .map((event) => event.actor?.login)
                     .filter(
-                        (actor): actor is string =>
-                            actor !== undefined && GITHUB_LOGIN.test(actor),
+                        (actor): actor is string => actor !== undefined && GITHUB_LOGIN.test(actor),
                     ),
             );
             for (const actor of actors) {

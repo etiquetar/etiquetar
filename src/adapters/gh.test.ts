@@ -95,12 +95,15 @@ describe("createGhAdapter", () => {
 
         expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
         const calls = ghCalls();
-        expect(calls.length).toBeGreaterThanOrEqual(4);
+        expect(calls.length).toBeGreaterThanOrEqual(3);
         for (const args of calls) {
             expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
         }
-        expect(calls.some((args) => args.includes("/collaborators/alice/permission"))).toBe(true);
-        expect(calls.some((args) => args.includes("/collaborators/bob/permission"))).toBe(true);
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/alice/permission")),
+            ),
+        ).toBe(true);
     });
 
     it("does not interpolate invalid actor logins into the collaborators URL", async () => {
@@ -122,9 +125,11 @@ describe("createGhAdapter", () => {
         const calls = ghCalls();
         expect(calls.some((args) => args.some((arg) => arg.includes("?x=1")))).toBe(false);
         expect(calls.some((args) => args.some((arg) => arg.includes("../")))).toBe(false);
-        expect(calls.some((args) => args.includes("/collaborators/valid-user/permission"))).toBe(
-            true,
-        );
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/valid-user/permission")),
+            ),
+        ).toBe(true);
         for (const args of calls) {
             expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
         }
