@@ -144,9 +144,11 @@ function matchSource(
  * For `pr_title`, `Decision.labels` are the matched pattern strings
  * (evidence, deduped) and `Decision.sources` is `["pr_title"]`.
  *
- * With no decision and an authorized skip label, returns `skip`. Otherwise
- * throws VersionChangeError with reason `"missing"` so the owner/maintainer
- * must decide explicitly.
+ * With no decision and an authorized skip label, returns `skip`. With no
+ * decision and `release_at: patch`, every merge releases a patch: returns a
+ * patch change with `sources: ["release_at"]` and no labels. Otherwise throws
+ * VersionChangeError with reason `"missing"`. An unauthorized skip label never
+ * skips; it falls through to the rules above.
  */
 export function decideChange(config: Config, signals: Signals, skipAuthorized: boolean): Decision {
     const { label, pr_title: prTitle, release, policies } = config.workflow;
@@ -207,6 +209,9 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
     const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
     if (skipAuthorized && normalize(signals.pr.labels).includes(skipLabel.toLowerCase())) {
         return { kind: "skip" };
+    }
+    if (release.release_at === "patch") {
+        return { kind: "change", change: { bump: "patch" }, sources: ["release_at"], labels: [] };
     }
     throw new VersionChangeError(
         `no impact or release label found in sources: ${policies.sources.join(", ")}. ` +

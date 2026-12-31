@@ -4,6 +4,9 @@
 # released. Pull request labels are the decision source; Conventional Commits
 # on the PR title will be added later as a second source.
 #
+# With release_at: patch, a merge without a decision label releases a patch by
+# default; only an authorized skip-version label skips it.
+#
 # Artifacts are never committed: the changelog, decision trace, release notes
 # and dist are disabled here and dist (when enabled) is attached to releases only.
 
