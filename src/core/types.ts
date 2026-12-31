@@ -7,6 +7,8 @@ export interface PullRequest {
     closesIssues: number[];
     merged: boolean;
     body: string;
+    /** Merge commit sha, when the platform exposes it. */
+    mergeSha?: string;
 }
 
 export interface Issue {
@@ -31,6 +33,8 @@ export interface PlatformReader {
     getHeadSha(): Promise<string>;
     /** Whether an owner/maintainer applied the configured skip label. */
     isSkipAuthorized(number: number, label: string): Promise<boolean>;
+    /** Whether `ancestor` is an ancestor of `descendant`; optional for adapters without the check. */
+    isAncestor?(ancestor: string, descendant: string): Promise<boolean>;
 }
 
 /** Write side of the platform boundary (never called in dry-run). */
