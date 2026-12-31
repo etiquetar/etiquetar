@@ -17,6 +17,12 @@ export interface Issue {
     labels: string[];
 }
 
+export interface Commit {
+    sha: string;
+    messageHeadline: string;
+    messageBody: string;
+}
+
 export interface Tag {
     name: string;
     sha: string;
@@ -35,6 +41,8 @@ export interface PlatformReader {
     isSkipAuthorized(number: number, label: string): Promise<boolean>;
     /** Whether `ancestor` is an ancestor of `descendant`; optional for adapters without the check. */
     isAncestor?(ancestor: string, descendant: string): Promise<boolean>;
+    /** Commits of a pull request; optional for adapters without commit lookup. */
+    getPrCommits?(number: number): Promise<Commit[]>;
 }
 
 /** Write side of the platform boundary (never called in dry-run). */

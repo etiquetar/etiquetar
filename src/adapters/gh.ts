@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
-import type { Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js";
+import type { Commit, Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js";
 
 const execFileAsync = promisify(execFile);
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -165,6 +165,24 @@ export function createGhAdapter(): PlatformAdapter {
                 mergeSha: data.mergeCommit?.oid,
                 closesIssues: closingIssueNumbers(body),
             };
+        },
+
+        async getPrCommits(number: number): Promise<Commit[]> {
+            try {
+                const json = await gh([
+                    "pr",
+                    "view",
+                    String(number),
+                    "--json",
+                    "commits",
+                    "--jq",
+                    ".commits[:100] | map({sha: .oid, messageHeadline: .messageHeadline, messageBody: .messageBody})",
+                ]);
+                const data = JSON.parse(json) as Commit[];
+                return Array.isArray(data) ? data : [];
+            } catch {
+                return [];
+            }
         },
 
         async getIssue(number: number): Promise<Issue> {

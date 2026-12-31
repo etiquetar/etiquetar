@@ -213,7 +213,7 @@ function prependChangelogEntry(
     const title = context.releaseUrl
         ? renderTemplate(titleTemplate, { version, release_url: context.releaseUrl })
         : `## ${version}`;
-    const entryTemplate = context.entryTemplate ?? "- [{commit_title}]({commit_url})\n{commit_msg}";
+    const entryTemplate = context.entryTemplate ?? "- [{commit_title}]({commit_url})";
     const bodyText =
         context.entries && context.entries.length > 0
             ? context.entries
