@@ -20,7 +20,7 @@ workflow:
         labels:
             rc: release:rc
     policies:
-        sources: [pr]
+        sources: [pr_labels]
         tag_prefix: v
     files:
         version_patterns: []
@@ -36,15 +36,38 @@ version:
         rc: "{version}-rc.{code}"
 `);
 
-function pr(labels: string[]): PullRequest {
+function pr(labels: string[], title = "Example change"): PullRequest {
     return {
         number: 41,
-        title: "Example change",
+        title,
         labels,
         body: "",
         merged: true,
         closesIssues: [],
     };
+}
+
+function prNameConfig(
+    sources: string,
+    releaseAt = "patch",
+): ReturnType<typeof parseConfigDocument> {
+    return parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    pr_name:
+        major: ["^breaking", "^feat!:"]
+        minor: ["^feat:"]
+        patch: ["^fix:"]
+    release: { release_at: ${releaseAt}, labels: { rc: release:rc } }
+    policies: { sources: [${sources}], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version:
+    format: "{major}.{minor}.{patch}"
+    formats:
+        rc: "{version}-rc.{code}"
+`);
 }
 
 function catchVersionError(run: () => unknown): VersionChangeError {
@@ -64,7 +87,7 @@ describe("decideChange", () => {
         expect(decideChange(config, { pr: pr(["breaking"]), issues: [] }, false)).toEqual({
             kind: "change",
             change: { bump: "major" },
-            sources: ["pr"],
+            sources: ["pr_labels"],
             labels: ["breaking"],
         });
     });
@@ -82,7 +105,7 @@ describe("decideChange", () => {
         ).toThrow(VersionChangeError);
         expect(() =>
             decideChange(config, { pr: pr(["fix", "feature", "breaking"]), issues: [] }, false),
-        ).toThrow(/source 'pr': fix, feature, breaking/);
+        ).toThrow(/source 'pr_labels': fix, feature, breaking/);
         expect(
             catchVersionError(() =>
                 decideChange(config, { pr: pr(["fix", "feature", "breaking"]), issues: [] }, false),
@@ -118,7 +141,7 @@ describe("decideChange", () => {
             `workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: patch, labels: {} }
-    policies: { sources: [pr], tag_prefix: v, skip_version_label: no-bump }
+    policies: { sources: [pr_labels], tag_prefix: v, skip_version_label: no-bump }
 version: {}
 `,
         );
@@ -133,7 +156,7 @@ version: {}
     it("rejects an impact label combined with a format label in the same source", () => {
         expect(() =>
             decideChange(config, { pr: pr(["release:rc", "breaking"]), issues: [] }, false),
-        ).toThrow(/ambiguous version labels in source 'pr': breaking, release:rc/);
+        ).toThrow(/ambiguous version labels in source 'pr_labels': breaking, release:rc/);
         expect(
             catchVersionError(() =>
                 decideChange(config, { pr: pr(["release:rc", "breaking"]), issues: [] }, false),
@@ -146,7 +169,7 @@ version: {}
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: patch, labels: { rc: release:rc, beta: release:beta } }
-    policies: { sources: [pr], tag_prefix: v }
+    policies: { sources: [pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -162,7 +185,7 @@ version:
                 { pr: pr(["release:beta", "release:rc"]), issues: [] },
                 false,
             ),
-        ).toThrow(/ambiguous version labels in source 'pr': release:rc, release:beta/);
+        ).toThrow(/ambiguous version labels in source 'pr_labels': release:rc, release:beta/);
         expect(
             catchVersionError(() =>
                 decideChange(
@@ -179,7 +202,7 @@ version:
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: patch, labels: { rc: release:shared, beta: release:shared } }
-    policies: { sources: [pr], tag_prefix: v }
+    policies: { sources: [pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -193,7 +216,7 @@ version:
             decideChange(duplicateFormatLabels, { pr: pr(["release:shared"]), issues: [] }, false),
         );
         expect(error.reason).toBe("ambiguous");
-        expect(error.message).toContain("source 'pr'");
+        expect(error.message).toContain("source 'pr_labels'");
         expect(error.message).toContain("release:shared");
     });
 
@@ -207,7 +230,7 @@ version:
         ).toEqual({
             kind: "change",
             change: { bump: "major" },
-            sources: ["pr"],
+            sources: ["pr_labels"],
             labels: ["breaking"],
         });
         expect(
@@ -215,7 +238,7 @@ version:
         ).toEqual({
             kind: "change",
             change: { bump: "minor" },
-            sources: ["pr"],
+            sources: ["pr_labels"],
             labels: ["feature"],
         });
         expect(
@@ -227,7 +250,7 @@ version:
         ).toEqual({
             kind: "change",
             change: { format: "rc" },
-            sources: ["pr"],
+            sources: ["pr_labels"],
             labels: ["release:rc"],
         });
     });
@@ -239,7 +262,7 @@ version:
         } catch (error) {
             message = (error as Error).message;
         }
-        expect(message).toContain("source 'pr'");
+        expect(message).toContain("source 'pr_labels'");
         expect(message).toContain("fix");
         expect(message).toContain("feature");
         expect(message).not.toContain(DEFAULT_SKIP_LABEL);
@@ -250,7 +273,7 @@ version:
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: minor, labels: { rc: release:rc } }
-    policies: { sources: [issues, pr], tag_prefix: v }
+    policies: { sources: [issues_labels, pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -262,10 +285,10 @@ version:
         // Both impact labels are below release_at: minor -> ambiguity wins over gating.
         expect(() =>
             decideChange(minorOnly, { pr: pr(["fix", "feature"]), issues: [] }, false),
-        ).toThrow(/ambiguous version labels in source 'pr': fix, feature/);
+        ).toThrow(/ambiguous version labels in source 'pr_labels': fix, feature/);
         expect(() =>
             decideChange(minorOnly, { pr: pr(["fix", "release:rc"]), issues: [] }, false),
-        ).toThrow(/ambiguous version labels in source 'pr': fix, release:rc/);
+        ).toThrow(/ambiguous version labels in source 'pr_labels': fix, release:rc/);
         expect(() =>
             decideChange(
                 minorOnly,
@@ -275,7 +298,7 @@ version:
                 },
                 false,
             ),
-        ).toThrow(/ambiguous version labels in source 'issues': fix, feature/);
+        ).toThrow(/ambiguous version labels in source 'issues_labels': fix, feature/);
         expect(
             catchVersionError(() =>
                 decideChange(
@@ -314,7 +337,7 @@ version:
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: patch, labels: {} }
-    policies: { sources: [issues, pr], tag_prefix: v }
+    policies: { sources: [issues_labels, pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -332,7 +355,7 @@ version: { format: "{major}.{minor}.{patch}" }
         ).toEqual({
             kind: "change",
             change: { bump: "major" },
-            sources: ["issues"],
+            sources: ["issues_labels"],
             labels: ["breaking"],
         });
     });
@@ -342,7 +365,7 @@ version: { format: "{major}.{minor}.{patch}" }
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: minor, labels: { rc: release:rc } }
-    policies: { sources: [pr], tag_prefix: v }
+    policies: { sources: [pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -361,14 +384,14 @@ version:
             decideChange(minorOnly, { pr: pr(["fix"]), issues: [] }, false),
         );
         expect(patchError.reason).toBe("below-minimum");
-        expect(patchError.message).toContain("source 'pr'");
+        expect(patchError.message).toContain("source 'pr_labels'");
         expect(patchError.message).toContain("fix");
         expect(patchError.message).toContain("minor");
         const formatError = catchVersionError(() =>
             decideChange(minorOnly, { pr: pr(["release:rc"]), issues: [] }, false),
         );
         expect(formatError.reason).toBe("below-minimum");
-        expect(formatError.message).toContain("source 'pr'");
+        expect(formatError.message).toContain("source 'pr_labels'");
         expect(formatError.message).toContain("release:rc");
         expect(formatError.message).toContain("minor");
         expect(decideChange(minorOnly, { pr: pr(["feature"]), issues: [] }, false)).toMatchObject({
@@ -381,7 +404,7 @@ version:
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: minor, labels: { rc: release:rc } }
-    policies: { sources: [issues, pr], tag_prefix: v }
+    policies: { sources: [issues_labels, pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -401,7 +424,7 @@ version:
             ),
         );
         expect(impactError.reason).toBe("below-minimum");
-        expect(impactError.message).toContain("source 'issues'");
+        expect(impactError.message).toContain("source 'issues_labels'");
         expect(impactError.message).toContain("fix");
         expect(impactError.message).toContain("minor");
         const formatError = catchVersionError(() =>
@@ -415,7 +438,7 @@ version:
             ),
         );
         expect(formatError.reason).toBe("below-minimum");
-        expect(formatError.message).toContain("source 'issues'");
+        expect(formatError.message).toContain("source 'issues_labels'");
         expect(formatError.message).toContain("release:rc");
         expect(formatError.message).toContain("minor");
     });
@@ -425,7 +448,7 @@ version:
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: patch, labels: {} }
-    policies: { sources: [issues, pr], tag_prefix: v }
+    policies: { sources: [issues_labels, pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -433,7 +456,7 @@ version: { format: "{major}.{minor}.{patch}" }
 `);
         expect(decideChange(issuesFirst, { pr: pr(["fix"]), issues: [] }, false)).toMatchObject({
             change: { bump: "patch" },
-            sources: ["pr"],
+            sources: ["pr_labels"],
         });
         expect(
             decideChange(
@@ -444,7 +467,7 @@ version: { format: "{major}.{minor}.{patch}" }
                 },
                 false,
             ),
-        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr"] });
+        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr_labels"] });
     });
 
     it("does not release impact-only labels when release_at is null", () => {
@@ -452,7 +475,7 @@ version: { format: "{major}.{minor}.{patch}" }
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: null, labels: { rc: release:rc } }
-    policies: { sources: [issues, pr], tag_prefix: v }
+    policies: { sources: [issues_labels, pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -466,14 +489,14 @@ version:
                 decideChange(nullReleaseAt, { pr: pr([label]), issues: [] }, false),
             );
             expect(error.reason).toBe("below-minimum");
-            expect(error.message).toContain("source 'pr'");
+            expect(error.message).toContain("source 'pr_labels'");
             expect(error.message).toContain(label);
             expect(error.message).toContain("null");
             expect(error.message).toContain("only release format labels authorize a release");
         }
         expect(
             decideChange(nullReleaseAt, { pr: pr(["release:rc"]), issues: [] }, false),
-        ).toMatchObject({ change: { format: "rc" }, sources: ["pr"] });
+        ).toMatchObject({ change: { format: "rc" }, sources: ["pr_labels"] });
         const fallthroughError = catchVersionError(() =>
             decideChange(
                 nullReleaseAt,
@@ -485,7 +508,7 @@ version:
             ),
         );
         expect(fallthroughError.reason).toBe("below-minimum");
-        expect(fallthroughError.message).toContain("source 'issues'");
+        expect(fallthroughError.message).toContain("source 'issues_labels'");
         expect(fallthroughError.message).toContain("breaking");
         const ambiguousError = catchVersionError(() =>
             decideChange(nullReleaseAt, { pr: pr(["breaking", "release:rc"]), issues: [] }, false),
@@ -498,7 +521,7 @@ version:
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: minor, labels: { rc: release:rc } }
-    policies: { sources: [pr], tag_prefix: v }
+    policies: { sources: [pr_labels], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
     publish: { create_tag: true, create_release: true }
@@ -512,6 +535,208 @@ version:
                 decideChange(minorOnly, { pr: pr(["fix", DEFAULT_SKIP_LABEL]), issues: [] }, true),
             ).reason,
         ).toBe("below-minimum");
+    });
+
+    it("matches pr_name title patterns for major, minor and patch, case-insensitively", () => {
+        const named = prNameConfig("pr_name");
+        expect(
+            decideChange(named, { pr: pr([], "FEAT!: drop the old API"), issues: [] }, false),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "major" },
+            sources: ["pr_name"],
+            labels: ["^feat!:"],
+        });
+        expect(
+            decideChange(named, { pr: pr([], "Breaking: rename the export"), issues: [] }, false),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "major" },
+            sources: ["pr_name"],
+            labels: ["^breaking"],
+        });
+        expect(
+            decideChange(named, { pr: pr([], "Feat: add an export"), issues: [] }, false),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "minor" },
+            sources: ["pr_name"],
+            labels: ["^feat:"],
+        });
+        expect(
+            decideChange(named, { pr: pr([], "FIX: correct a typo"), issues: [] }, false),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "patch" },
+            sources: ["pr_name"],
+            labels: ["^fix:"],
+        });
+    });
+
+    it("falls through a pr_name source with no title match to the next source", () => {
+        const namedFirst = prNameConfig("pr_name, pr_labels, issues_labels");
+        expect(
+            decideChange(namedFirst, { pr: pr(["feature"], "chore: tidy up"), issues: [] }, false),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "minor" },
+            sources: ["pr_labels"],
+            labels: ["feature"],
+        });
+        expect(
+            decideChange(
+                namedFirst,
+                {
+                    pr: pr(["chore"], "chore: tidy up"),
+                    issues: [{ number: 7, title: "Issue", labels: ["breaking"] }],
+                },
+                false,
+            ),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "major" },
+            sources: ["issues_labels"],
+            labels: ["breaking"],
+        });
+    });
+
+    it("rejects a pr_name title matching two impacts as ambiguous, naming patterns", () => {
+        const overlapping = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    pr_name:
+        major: ["breaking", "breaking"]
+        minor: ["feat"]
+        patch: ["fix"]
+    release: { release_at: patch, labels: {} }
+    policies: { sources: [pr_name], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version: { format: "{major}.{minor}.{patch}" }
+`);
+        const error = catchVersionError(() =>
+            decideChange(overlapping, { pr: pr([], "feat: breaking change"), issues: [] }, false),
+        );
+        expect(error.reason).toBe("ambiguous");
+        expect(error.message).toContain("source 'pr_name'");
+        expect(error.message).toContain("minor (feat)");
+        expect(error.message).toContain("major (breaking)");
+        expect(error.message).not.toContain("breaking, breaking");
+    });
+
+    it("throws below-minimum for a pr_name hit without falling through", () => {
+        const minorOnly = prNameConfig("pr_name, pr_labels", "minor");
+        const error = catchVersionError(() =>
+            decideChange(minorOnly, { pr: pr(["breaking"], "fix: something"), issues: [] }, false),
+        );
+        expect(error.reason).toBe("below-minimum");
+        expect(error.message).toContain("source 'pr_name'");
+        expect(error.message).toContain("^fix:");
+        expect(error.message).toContain("minor");
+        const nullReleaseAt = prNameConfig("pr_name, pr_labels", "null");
+        const nullError = catchVersionError(() =>
+            decideChange(
+                nullReleaseAt,
+                { pr: pr(["release:rc"], "feat: something"), issues: [] },
+                false,
+            ),
+        );
+        expect(nullError.reason).toBe("below-minimum");
+        expect(nullError.message).toContain("source 'pr_name'");
+        expect(nullError.message).toContain("^feat:");
+        expect(nullError.message).toContain("null");
+    });
+
+    it("respects priority order among pr_name, pr_labels and issues_labels", () => {
+        expect(
+            decideChange(
+                prNameConfig("pr_name, pr_labels, issues_labels"),
+                {
+                    pr: pr(["breaking"], "feat: add an export"),
+                    issues: [{ number: 7, title: "Issue", labels: ["fix"] }],
+                },
+                false,
+            ),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "minor" },
+            sources: ["pr_name"],
+            labels: ["^feat:"],
+        });
+        expect(
+            decideChange(
+                prNameConfig("pr_labels, issues_labels, pr_name"),
+                {
+                    pr: pr(["fix"], "feat!: drop the old API"),
+                    issues: [{ number: 7, title: "Issue", labels: ["breaking"] }],
+                },
+                false,
+            ),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "patch" },
+            sources: ["pr_labels"],
+            labels: ["fix"],
+        });
+        expect(
+            decideChange(
+                prNameConfig("issues_labels, pr_name, pr_labels"),
+                {
+                    pr: pr(["fix"], "feat!: drop the old API"),
+                    issues: [{ number: 7, title: "Issue", labels: ["feature"] }],
+                },
+                false,
+            ),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "minor" },
+            sources: ["issues_labels"],
+            labels: ["feature"],
+        });
+    });
+
+    it("normalizes legacy pr/issues source aliases to pr_labels/issues_labels", () => {
+        const legacy = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: patch, labels: {} }
+    policies: { sources: [pr, issues], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version: { format: "{major}.{minor}.{patch}" }
+`);
+        expect(decideChange(legacy, { pr: pr(["fix"]), issues: [] }, false)).toMatchObject({
+            change: { bump: "patch" },
+            sources: ["pr_labels"],
+        });
+        expect(
+            decideChange(
+                legacy,
+                {
+                    pr: pr(["chore"]),
+                    issues: [{ number: 7, title: "Issue", labels: ["breaking"] }],
+                },
+                false,
+            ),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "major" },
+            sources: ["issues_labels"],
+            labels: ["breaking"],
+        });
+    });
+
+    it("does not derive release formats from the PR title", () => {
+        const named = prNameConfig("pr_name");
+        expect(
+            decideChange(named, { pr: pr([], "feat: release:rc polish"), issues: [] }, false),
+        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr_name"] });
+        const error = catchVersionError(() =>
+            decideChange(named, { pr: pr([], "release:rc"), issues: [] }, false),
+        );
+        expect(error.reason).toBe("missing");
     });
 });
 

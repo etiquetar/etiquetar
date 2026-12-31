@@ -4,7 +4,16 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
 const impact = z.enum(["major", "minor", "patch"]);
-const source = z.enum(["pr", "issues"]);
+
+export type Source = "pr_name" | "pr_labels" | "issues_labels";
+
+/** Decision source; legacy `pr`/`issues` aliases normalize to canonical names. */
+const source = z
+    .enum(["pr_name", "pr_labels", "issues_labels", "pr", "issues"])
+    .transform(
+        (value): Source =>
+            value === "pr" ? "pr_labels" : value === "issues" ? "issues_labels" : value,
+    );
 
 /**
  * Reject quantifiers applied to a quantified group (e.g. `(a+)+`, `(a+){2,}`),
@@ -101,6 +110,35 @@ const labelSchema = z.strictObject({
     patch: z.string().min(1),
 });
 
+const prNamePattern = z
+    .string()
+    .min(1)
+    .max(500)
+    .superRefine((value, ctx) => {
+        try {
+            new RegExp(value, "i");
+        } catch {
+            ctx.addIssue({
+                code: "custom",
+                message: `invalid pr_name regex '${value}'`,
+            });
+        }
+        if (hasNestedQuantifiers(value)) {
+            ctx.addIssue({
+                code: "custom",
+                message: `nested quantifiers are not allowed in pr_name regex '${value}'`,
+            });
+        }
+    });
+
+const prNameSchema = z
+    .strictObject({
+        major: z.array(prNamePattern).default([]),
+        minor: z.array(prNamePattern).default([]),
+        patch: z.array(prNamePattern).default([]),
+    })
+    .prefault({});
+
 const releaseSchema = z.strictObject({
     release_at: impact.nullable(),
     labels: z.record(z.string(), z.string()).default({}),
@@ -170,6 +208,7 @@ export const workflowConfigSchema = z.strictObject({
     label: labelSchema,
     release: releaseSchema,
     policies: policiesSchema,
+    pr_name: prNameSchema,
     files: filesSchema,
     dist: distSchema,
     publish: publishSchema,

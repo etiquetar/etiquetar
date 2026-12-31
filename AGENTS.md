@@ -27,15 +27,23 @@
 
 ## Configuration contract
 
-- `workflow` has four groups: `label`/`release`/`policies` (version decision),
-  `files` (text edits and committed outputs), `dist` (build command and
-  directory attached to a release, never committed), `publish` (tag, release,
-  dry-run, PR comment).
+- `workflow` has four groups: `label`/`pr_name`/`release`/`policies` (version
+  decision), `files` (text edits and committed outputs), `dist` (build command
+  and directory attached to a release, never committed), `publish` (tag,
+  release, dry-run, PR comment).
 - Defaults live in the Zod schemas; do not copy them into other files.
-- `policies.sources` is priority order, not a union: the first source with an
-  impact or release label decides. Without a decision, the run fails with
+- `policies.sources` is priority order, not a union, with no fallthrough: the
+  first source with a decision decides — a matching title pattern for
+  canonical `pr_name`, an impact or release label for canonical `pr_labels`
+  or `issues_labels` (labels collected from issues referenced by the PR,
+  triggering issue fetch). Legacy `pr`/`issues` stay accepted as aliases for
+  `pr_labels`/`issues_labels`. Without a decision, the run fails with
   `VersionChangeError` unless an owner/maintainer applied
   `policies.skip_version_label` (default `skip-version`).
+- `workflow.pr_name` holds `major`/`minor`/`patch` lists (default empty) of
+  case-insensitive regexps matched against the PR title. Title matches yield
+  impacts only (release formats come only from labels) and obey the normal
+  ambiguity and `release_at` rules.
 - `files.version_patterns` is the only file-editing mechanism: literal or
   bounded regexp, `{version}` expansion, 500-char pattern cap, ReDoS guard and
   `max_matches`. Paths must not overlap managed outputs.

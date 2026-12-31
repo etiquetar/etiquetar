@@ -89,7 +89,7 @@ export async function applyRelease(
     if (!pr.merged) {
         throw new Error(`PR #${prNumber} is not merged; applyRelease requires a merged PR`);
     }
-    const issues = policies.sources.includes("issues")
+    const issues = policies.sources.includes("issues_labels")
         ? await collectIssues(pr, (number) => adapter.getIssue(number))
         : [];
     const signals: Signals = { pr, issues };

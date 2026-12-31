@@ -1,5 +1,5 @@
 import { nextVersion, type VersionChange } from "@etiquetar/etiquetar-semver";
-import type { Config } from "../config.js";
+import type { Config, Source } from "../config.js";
 import type { Change, Impact, Issue, PullRequest } from "./types.js";
 
 const IMPACT_ORDER: readonly Impact[] = ["patch", "minor", "major"];
@@ -9,9 +9,10 @@ const ISSUE_FETCH_CONCURRENCY = 5;
 export const DEFAULT_SKIP_LABEL = "skip-version";
 
 /**
- * Why a version decision failed: no decision label was found (`missing`),
- * conflicting decision labels were found (`ambiguous`), or the deciding
- * label is below the `release_at` minimum (`below-minimum`).
+ * Why a version decision failed: no decision hit was found in any source
+ * (`missing`), conflicting decision hits were found in one source
+ * (`ambiguous`), or the deciding hit is below the `release_at` minimum
+ * (`below-minimum`).
  */
 export type VersionChangeErrorReason = "missing" | "ambiguous" | "below-minimum";
 
@@ -48,37 +49,98 @@ function normalize(labels: string[]): string[] {
     return [...new Set(labels.map((label) => label.toLowerCase()))];
 }
 
-function sourceLabels(source: "pr" | "issues", signals: Signals): string[] {
-    return source === "pr"
-        ? normalize(signals.pr.labels)
-        : normalize(signals.issues.flatMap((issue) => issue.labels));
+interface SourceMatch {
+    /** Evidence for the decision: normalized labels, or matched `pr_name` patterns (deduped). */
+    labels: string[];
+    impacts: Impact[];
+    formats: string[];
+    /** Conflict descriptions for an ambiguous match in this source. */
+    conflicts: string[];
+}
+
+/**
+ * Collect decision hits from one source. `pr_labels`/`issues_labels` match
+ * impact and release-format label names against normalized labels (PR labels,
+ * or flattened labels collected from the issues closed by the PR).
+ * `pr_name` matches the PR title case-insensitively against the configured
+ * per-impact patterns; its evidence labels are the matched pattern strings
+ * (deduped) and it never yields release formats.
+ */
+function matchSource(
+    source: Source,
+    signals: Signals,
+    impactLabels: Record<Impact, string>,
+    releaseLabels: Record<string, string>,
+    prName: Record<Impact, string[]>,
+): SourceMatch {
+    if (source === "pr_name") {
+        const impacts: Impact[] = [];
+        const labels: string[] = [];
+        const conflicts: string[] = [];
+        for (const impact of IMPACT_ORDER) {
+            const matched = [...new Set(prName[impact] ?? [])].filter((pattern) =>
+                new RegExp(pattern, "i").test(signals.pr.title),
+            );
+            if (matched.length > 0) {
+                impacts.push(impact);
+                for (const pattern of matched) {
+                    if (!labels.includes(pattern)) {
+                        labels.push(pattern);
+                    }
+                }
+                conflicts.push(`${impact} (${matched.join(", ")})`);
+            }
+        }
+        return { labels, impacts, formats: [], conflicts };
+    }
+    const labels =
+        source === "pr_labels"
+            ? normalize(signals.pr.labels)
+            : normalize(signals.issues.flatMap((issue) => issue.labels));
+    const impacts = IMPACT_ORDER.filter((impact) => labels.includes(impactLabels[impact]));
+    const formats = Object.keys(releaseLabels).filter((format) =>
+        labels.includes(releaseLabels[format]),
+    );
+    const conflicts = [
+        ...new Set([
+            ...impacts.map((impact) => impactLabels[impact]),
+            ...formats.map((format) => releaseLabels[format]),
+        ]),
+    ];
+    return { labels, impacts, formats, conflicts };
 }
 
 /**
  * Decide a single change from the first source (in policy order) that has at
- * least one impact or release label. A source with more than one impact label,
- * more than one release format label, or both an impact and a format label is
+ * least one decision hit: an impact or release-format label for
+ * `pr_labels`/`issues_labels`, or a matching title pattern for `pr_name`
+ * (see `matchSource`). A source with more than one distinct impact category,
+ * more than one release format, or both an impact and a format hit is
  * ambiguous and throws VersionChangeError with reason `"ambiguous"` (before
  * `release_at` gating, without fallthrough, and regardless of an authorized
- * skip label) listing the source and all conflicting labels. Distinct matched
+ * skip label) listing the source and all conflicts (label names, or for
+ * `pr_name` each matched impact with its pattern(s)). Distinct matched
  * formats are counted (`formats.length`), so two formats sharing one label
- * value are still ambiguous. Otherwise the single impact or format label must
- * meet the `release_at` minimum impact (no impact label counts as `patch`).
+ * value are still ambiguous. Otherwise the single impact or format hit must
+ * meet the `release_at` minimum impact (no impact hit counts as `patch`).
  *
- * The first source with any decision label is terminal: if its single label
- * is below `release_at`, this throws VersionChangeError with reason
- * `"below-minimum"` naming the source, label and minimum instead of falling
- * through to later sources. Only a source with no decision label is skipped.
- * When `release_at` is `null`, an impact label never authorizes a release
- * (reason `"below-minimum"`; only release format labels authorize a release),
- * while a format label still decides.
+ * The first source with any decision hit is terminal: if its single hit is
+ * below `release_at`, this throws VersionChangeError with reason
+ * `"below-minimum"` naming the source, hit and minimum instead of falling
+ * through to later sources. Only a source with no hit is skipped. When
+ * `release_at` is `null`, an impact hit (label or `pr_name` pattern) never
+ * authorizes a release (reason `"below-minimum"`; only release format labels
+ * authorize a release), while a format label still decides.
+ *
+ * For `pr_name`, `Decision.labels` are the matched pattern strings
+ * (evidence, deduped) and `Decision.sources` is `["pr_name"]`.
  *
  * With no decision and an authorized skip label, returns `skip`. Otherwise
  * throws VersionChangeError with reason `"missing"` so the owner/maintainer
  * must decide explicitly.
  */
 export function decideChange(config: Config, signals: Signals, skipAuthorized: boolean): Decision {
-    const { label, release, policies } = config.workflow;
+    const { label, pr_name: prName, release, policies } = config.workflow;
     const impactLabels: Record<Impact, string> = {
         major: label.major.toLowerCase(),
         minor: label.minor.toLowerCase(),
@@ -90,29 +152,21 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
     const minimum = release.release_at === null ? null : IMPACT_ORDER.indexOf(release.release_at);
 
     for (const source of policies.sources) {
-        const labels = sourceLabels(source, signals);
-        if (labels.length === 0) {
-            continue;
-        }
-        const impacts = IMPACT_ORDER.filter((impact) => labels.includes(impactLabels[impact]));
-        const formats = Object.keys(releaseLabels).filter((format) =>
-            labels.includes(releaseLabels[format]),
-        );
+        const match = matchSource(source, signals, impactLabels, releaseLabels, prName);
+        const { labels, impacts, formats } = match;
         if (impacts.length + formats.length === 0) {
             continue;
         }
-        const impactHits = impacts.map((impact) => impactLabels[impact]);
-        const formatHits = formats.map((format) => releaseLabels[format]);
         if (impacts.length + formats.length > 1) {
-            const conflicts = [...new Set([...impactHits, ...formatHits])];
             throw new VersionChangeError(
-                `ambiguous version labels in source '${source}': ${conflicts.join(", ")}`,
+                `ambiguous version labels in source '${source}': ${match.conflicts.join(", ")}`,
                 "ambiguous",
             );
         }
         const impact = impacts[0];
         if (impact) {
-            const hit = impactLabels[impact];
+            // For pr_name the evidence labels are the matched patterns for this impact.
+            const hit = source === "pr_name" ? labels.join(", ") : impactLabels[impact];
             if (release.release_at === null) {
                 throw new VersionChangeError(
                     `version label in source '${source}': '${hit}' is below the release_at minimum 'null': ` +

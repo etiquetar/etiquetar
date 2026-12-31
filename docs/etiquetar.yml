@@ -22,6 +22,19 @@ workflow:
         minor: feature
         patch: fix
 
+    # PR title patterns (optional): case-insensitive regexps matched against
+    # the PR title, keyed by impact. Each list defaults to empty when the
+    # key is omitted. A title match yields only an impact (major/minor/patch);
+    # release formats still come only from labels. A title match is subject
+    # to the same ambiguity and release_at rules as labels: distinct matching
+    # impacts fail with VersionChangeError, and release_at may still keep a
+    # below-minimum impact from authorizing a release. Conventional commits
+    # example:
+    # pr_name:
+    #     major: ['^[a-z]+(\([^)]*\))?!:']
+    #     minor: ['^feat(\([^)]*\))?:']
+    #     patch: ['^fix(\([^)]*\))?:']
+
     release:
         # Minimum impact that authorizes a release: patch, minor, major or null.
         # With patch, any bump releases; with null, impact labels never authorize
@@ -36,12 +49,20 @@ workflow:
             # beta: release:beta
 
     policies:
-        # Priority order, NOT a union. Take the first source with any impact or
-        # release label; that source must be unambiguous (exactly one decision
-        # label), with no fallthrough to later sources. If none has a label,
+        # Priority order, NOT a union. Take the first source with a decision;
+        # that source must be unambiguous (exactly one decision), with no
+        # fallthrough to later sources. Canonical source names are `pr_name`
+        # (PR title patterns from `workflow.pr_name`), `pr_labels` (PR labels)
+        # and `issues_labels` (labels collected from issues referenced by the
+        # PR; using it triggers fetching those referenced issues). For the
+        # label sources a decision is any impact or release label; for
+        # `pr_name` it is any matching title pattern. Legacy `pr` and
+        # `issues` are still accepted as aliases for `pr_labels` and
+        # `issues_labels`. Examples: [pr_name, pr_labels, issues_labels], or
+        # just [pr_labels] as below. If no source decides,
         # VersionChangeError fails the run (no files written, no tag, no release).
         sources:
-            - pr
+            - pr_labels
         # Prefix stripped from git tags when discovering the current version.
         tag_prefix: v
         # Label an owner or maintainer may apply to explicitly bypass versioning
