@@ -27,7 +27,8 @@ async function main(): Promise<void> {
     const pr = event.pull_request as Record<string, unknown> | undefined;
     const explicitPr = input("pr");
     let prNumber = explicitPr ? Number(explicitPr) : Number(pr?.number ?? event.number ?? 0);
-    if (prNumber === 0) {
+    if (prNumber === 0 && event.ref === "refs/heads/main") {
+        const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
         try {
             prNumber = Number(
                 execFileSync(
@@ -37,6 +38,8 @@ async function main(): Promise<void> {
                         "list",
                         "--state",
                         "merged",
+                        "--search",
+                        sha,
                         "--limit",
                         "1",
                         "--json",
@@ -56,7 +59,11 @@ async function main(): Promise<void> {
     const dryRun = input("dry_run") ? input("dry_run") === "true" : undefined;
     const prComment = input("pr_comment") ? input("pr_comment") === "true" : undefined;
 
-    if (action === "closed" && pr?.merged === true) {
+    if (prNumber === 0) {
+        throw new Error("no pull request found for this event; set INPUT_PR or GH_TOKEN");
+    }
+
+    if ((action === "closed" && pr?.merged === true) || event.ref === "refs/heads/main") {
         const result = await applyRelease(config, adapter, prNumber, {
             doctor: doctorFlag,
             dry_run: dryRun,
