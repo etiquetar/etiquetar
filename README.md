@@ -24,8 +24,8 @@ There are no npm/cargo/maven-specific keys. `files.version_patterns` edits any
 text file; package publishing stays in each repository's own workflow. Each
 pattern has `path`, `mode` (`literal` or `regexp`) and `pattern`, with
 `{version}` expanding to the planned version. `replacement` is required when
-`mode` is `regexp` and optional for `literal` (when omitted, `pattern` itself
-is used as the replacement).
+`mode` is `regexp` and optional for `literal` (when omitted, it defaults to
+`"{version}"`).
 
 `files.apply_changes` (default `true`) controls writing pattern matches and
 managed outputs (`decision_trace_file`, `release_notes_file`,
@@ -49,19 +49,88 @@ owner/maintainer-authorized `policies.skip_version_label` (default
 
 ## GitHub Action
 
+Use the composite action from a complete consumer workflow. Check out the
+repository first (with full history/tags); the action reads the latest tag from
+the local git refs, so the default shallow checkout would version from scratch:
+
 ```yaml
-- uses: etiquetar/etiquetar@v3
-  with:
-      config: docs/etiquetar.yml
+name: Etiquetar
+
+on:
+    pull_request:
+    push:
+        branches: [main]
+
+jobs:
+    etiquetar:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+            pull-requests: write
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+            - uses: etiquetar/etiquetar@v3
+              with:
+                  config: docs/etiquetar.yml
 ```
 
-On opened/labeled pull requests the action can run read-only `doctor` checks
-(when `doctor: "true"`; default false) and post a single marked checklist
-comment with no version numbers (when `pr_comment` is enabled; default true).
-On merge, it computes the version, edits files, and — when configured and
-enabled by `publish.create_tag` / `publish.create_release` — runs
-`dist.command`, commits `files`, creates the tag and Release with the `dist.dir`
-asset.
+- `on: pull_request` runs the check/comment path: read-only `doctor` checks
+  when `doctor: "true"`, and a single marked checklist comment with no version
+  numbers when `pr_comment` is enabled.
+- `on: push: branches: [main]` runs the release path for the merged pull
+  request found for `HEAD` (or the `pr` input): it computes the version, edits
+  files, and — when configured and enabled by `publish.create_tag` /
+  `publish.create_release` — runs `dist.command`, commits `files`, creates the
+  tag and Release with the `dist.dir` asset.
+- Permissions are per-job: the example grants both `contents: write` (commit,
+  tag push and Release) and `pull-requests: write` (PR lookup and comment) to
+  the one job handling both events. If you split the check and release into
+  separate jobs, the pull-request check job only needs `pull-requests: write`,
+  while the release job needs both.
+- You do not need to configure a git identity: the action supplies a fallback
+  `github-actions[bot]` identity when none is configured.
+- The action is built at runtime on every run (`npm ci && npm run build` inside
+  the action directory; `dist/` is not committed). That requires network
+  access, Node 22 (provisioned by `actions/setup-node`), and a Linux runner
+  (`ubuntu-latest` above; steps use `bash` and `/bin/sh` for `dist.command`).
+- Pushes made with the default `GITHUB_TOKEN` do not trigger other workflows.
+  If downstream workflows must run on the bump commit/tag, pass a token that
+  can trigger them via `github_token`.
+
+### Inputs
+
+Action inputs have three default layers: defaults set on the action input win;
+`dry_run` and `pr_comment` intentionally have no action default and inherit
+`workflow.publish.dry_run` / `workflow.publish.pr_comment` from the YAML config
+(schema defaults `false` / `true`) when unset.
+
+| Input          | Required | Default                                                                 | Description                                                                 |
+| -------------- | -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `config`       | no       | action default `docs/etiquetar.yml`                                     | Path to the YAML configuration file, relative to the consumer workspace.    |
+| `doctor`       | no       | action default `"false"`                                                | Run read-only diagnostics; when `"true"`, error diagnostics fail without writing. |
+| `pr`           | no       | unset; resolved from the GitHub event                                   | Pull request number override; otherwise the event PR, or the merged PR for the push `HEAD`. |
+| `dry_run`      | no       | unset in the action; inherits `workflow.publish.dry_run` (default `false`) | Compute the plan without writing files, building, tagging or releasing.    |
+| `pr_comment`   | no       | unset in the action; inherits `workflow.publish.pr_comment` (default `true`) | Override `workflow.publish.pr_comment` for the PR check/comment path.      |
+| `skip_release` | no       | action default `"false"`                                                | Apply files and tag (when enabled) but leave the GitHub Release to the caller. |
+| `github_token` | no       | action default `${{ github.token }}`                                    | Token used by gh/git; passed to the run step as `GH_TOKEN`.                 |
+
+### Outputs
+
+| Output     | Description                                                          |
+| ---------- | -------------------------------------------------------------------- |
+| `version`  | Planned version without the tag prefix.                              |
+| `tag`      | Planned git tag, including `tag_prefix`.                             |
+| `change`   | Resolved change as JSON (`{ bump }` or `{ format }`).                |
+| `released` | `"true"` only when a tag and a Release were actually created.        |
+
+Outputs are set on the release path when a plan is computed. They are empty
+(unset) on the pull-request check path and on skip paths (doctor error with
+`doctor: "true"`, authorized `skip-version`, closed unmerged pull request, or a
+dry-run with no decision). When a plan is computed but no Release is created
+(dry-run, `skip_release: "true"`, or `publish.create_release: false`),
+`released` is `"false"` even though a tag may have been created.
 
 This repository's own `.github/workflows/publish.yml` does not invoke the
 action; see [`docs/workflows.md`](docs/workflows.md).
