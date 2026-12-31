@@ -1,0 +1,47 @@
+/** Inputs collected from a platform adapter (GitHub, GitLab, local, ...). */
+export interface PullRequest {
+    number: number;
+    title: string;
+    labels: string[];
+    /** Issue numbers referenced by `Closes #N`, `Fixes #N`, `Resolves #N`. */
+    closesIssues: number[];
+    merged: boolean;
+    body: string;
+}
+
+export interface Issue {
+    number: number;
+    title: string;
+    labels: string[];
+}
+
+export interface Tag {
+    name: string;
+    sha: string;
+}
+
+export type Impact = "major" | "minor" | "patch";
+export type Change = { bump: Impact } | { format: string };
+
+/** Read side of the platform boundary. */
+export interface PlatformReader {
+    getPullRequest(number: number): Promise<PullRequest>;
+    getIssue(number: number): Promise<Issue>;
+    getLatestTag(prefix: string): Promise<Tag | undefined>;
+    getHeadSha(): Promise<string>;
+}
+
+/** Write side of the platform boundary (never called in dry-run). */
+export interface PlatformWriter {
+    commitFiles(paths: string[], message: string): Promise<void>;
+    createTag(name: string, sha: string): Promise<void>;
+    createRelease(input: {
+        tag: string;
+        name: string;
+        notes: string;
+        assets: string[];
+    }): Promise<void>;
+    postPrComment(number: number, marker: string, body: string): Promise<void>;
+}
+
+export interface PlatformAdapter extends PlatformReader, PlatformWriter {}

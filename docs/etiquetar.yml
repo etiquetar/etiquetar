@@ -1,0 +1,112 @@
+# Etiquetar configuration.
+#
+# This file is both the documented example and the live configuration for
+# release automation. The `workflow` block drives decisions and effects;
+# `version` is passed to @etiquetar/etiquetar-semver (writeConfig/nextVersion).
+# Action or CLI inputs override the loaded config key by key.
+#
+# Config is language-agnostic: there is no npm/cargo/maven-specific key.
+# Use `files.version_patterns` to update any text file and `dist` to build and
+# attach a generated artifact to the release without committing it to git.
+
+workflow:
+    # 1. Version decision ---------------------------------------------------
+    # Impact labels, case-insensitive. Repeated impact counts once; highest
+    # priority wins (major > minor > patch).
+    label:
+        major: breaking
+        minor: feature
+        patch: fix
+
+    release:
+        # Minimum impact that authorizes a release: patch, minor, major or null.
+        # With patch, any bump releases; with null, only a label in `labels` does.
+        release_at: patch
+        # Prerelease labels keyed by format names from `version.formats` below.
+        labels:
+            rc: release:rc
+            # alpha: release:alpha
+            # beta: release:beta
+
+    policies:
+        # Priority order, NOT a union. For each source in order, collect impact
+        # and release labels; if that source has at least one, decide from it
+        # and stop. If none has a label, VersionChangeError fails the run
+        # (no files written, no tag, no release).
+        sources:
+            - pr
+        # Prefix stripped from git tags when discovering the current version.
+        tag_prefix: v
+
+    # 2. Files committed to the repository ----------------------------------
+    files:
+        # Literal substrings or bounded regexps, with {version} expanding to
+        # the planned version. Paths are workspace-relative. Patterns are
+        # capped at 500 chars, reject nested quantifiers (ReDoS) and are bounded
+        # by max_matches. Must not overlap decision_trace_file,
+        # release_notes_file or changelog_file.
+        version_patterns: []
+        # Example for a plain VERSION file:
+        # - path: VERSION
+        #   mode: literal
+        #   pattern: "{version}\n"
+        # Example for package.json (if this repo publishes a package):
+        # - path: package.json
+        #   mode: regexp
+        #   pattern: '"version":\s*"[^"]+"'
+        #   replacement: '"version": "{version}"'
+        #   max_matches: 1
+
+        # null or path to a JSON file with labels, sources and the decision.
+        decision_trace_file: null
+        # null or path to a Markdown file with the change and linked PR/issues.
+        release_notes_file: null
+        # null or path to a changelog updated under a `## <version>` heading.
+        changelog_file: null
+
+        # Stage and commit the files changed above when there is a diff.
+        # Skipped in dry-run. Pushes made with GITHUB_TOKEN do not trigger
+        # other workflows.
+        commit_changes: true
+
+    # 3. Generated distribution artifact (never committed) ------------------
+    # `command` runs shell commands after `files` are updated and before the
+    # release is created, so the build sees the new version. `dir` is packed
+    # and attached as a release asset; it is NOT staged or committed.
+    # Set `dir: null` to disable the asset (command may still run); set
+    # `command: null` to disable the build.
+    dist:
+        command: []
+        dir: null
+        # Example for a Node package:
+        # command:
+        #     - npm ci
+        #     - npm run build
+        # dir: dist
+    # 4. Platform effects ---------------------------------------------------
+    publish:
+        # Create git tag <tag_prefix><version> when a release is authorized.
+        create_tag: true
+        # Create a platform Release for that tag (requires create_tag: true).
+        create_release: true
+        # Compute the plan without writing files, building, committing,
+        # tagging or releasing. decision_trace_file is still written in dry-run.
+        dry_run: false
+        # Post or update a single marked checklist comment on the PR describing
+        # what merging will do. Never contains version numbers.
+        pr_comment: true
+        pr_comment_marker: "<!-- etiquetar:release-summary -->"
+
+# Diagnostics are not a config key: enable the read-only `doctor` check through
+# the `doctor` action input or `--doctor` CLI flag (default false).
+# Optional label synchronization is also off by default; enable via `label_sync`
+# with a non-empty `managed_prefix` before setting delete_unconfigured: true.
+
+# @etiquetar/etiquetar-semver configuration (version formatting).
+# Named formats must match keys used in workflow.release.labels above.
+version:
+    format: "{major}.{minor}.{patch}"
+    formats:
+        rc: "{version}-rc.{code}"
+        # alpha: "{version}-alpha.{code}"
+        # beta: "{version}-beta.{code}"
