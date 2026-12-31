@@ -126,6 +126,35 @@ files:
         expect(readFileSync(path, "utf8")).toBe("version: 2.0.0+rc.1\n");
     });
 
+    it("chains edits across equivalent path spellings and reports the file once", () => {
+        const path = join(dir, "package.json");
+        mkdirSync(join(dir, "sub"), { recursive: true });
+        writeFileSync(path, '{"version": "1.0.0", "other": "1.0.0", "third": "1.0.0"}\n');
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${path}
+          mode: literal
+          pattern: "1.0.0"
+          replacement: "{version}"
+        - path: ${dir}/./package.json
+          mode: literal
+          pattern: "1.0.0"
+          replacement: "2.0.0"
+        - path: ${dir}/sub/../package.json
+          mode: literal
+          pattern: "1.0.0"
+          replacement: "3.0.0"
+`);
+        expect(applyVersionPatterns(files, "1.3.0")).toEqual([path]);
+        expect(readFileSync(path, "utf8")).toBe(
+            '{"version": "1.3.0", "other": "2.0.0", "third": "3.0.0"}\n',
+        );
+    });
+
     it("rejects a version pattern that aliases a managed output", () => {
         const alias = join(dir, "docs", "..", "CHANGELOG.md");
         const files = filesConfig(`

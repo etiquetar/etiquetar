@@ -74,13 +74,18 @@ export function planSummary(plan: ReleasePlan): Record<string, unknown> {
 export function applyVersionPatterns(files: WorkflowConfig["files"], version: string): string[] {
     const managed = new Set(managedOutputs(files).map((path) => resolve(path)));
     const changed: string[] = [];
+    const changedKeys = new Set<string>();
+    // Staged by resolved path so equivalent spellings (`package.json`,
+    // `./package.json`, `sub/../package.json`) share one buffer: later
+    // patterns chain on earlier edits instead of re-reading the file.
     const staged = new Map<string, string>();
 
     for (const pattern of files.version_patterns) {
-        if (managed.has(resolve(pattern.path))) {
+        const key = resolve(pattern.path);
+        if (managed.has(key)) {
             throw new Error(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
-        const source = staged.get(pattern.path) ?? readFileSync(pattern.path, "utf8");
+        const source = staged.get(key) ?? readFileSync(key, "utf8");
         const template =
             pattern.replacement ?? (pattern.mode === "literal" ? "{version}" : pattern.pattern);
         const replacement = expand(template, version);
@@ -114,8 +119,11 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
             );
         }
         if (result !== source) {
-            staged.set(pattern.path, result);
-            changed.push(pattern.path);
+            staged.set(key, result);
+            if (!changedKeys.has(key)) {
+                changedKeys.add(key);
+                changed.push(pattern.path);
+            }
         }
     }
 
