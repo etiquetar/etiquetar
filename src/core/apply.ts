@@ -1,7 +1,15 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { packDist, runDistCommands } from "../adapters/gh.js";
 import type { Config } from "../config.js";
 import { doctor } from "./doctor.js";
-import { applyVersionPatterns, planSummary, prCommentBody, writeOutputs } from "./files.js";
+import {
+    applyVersionPatterns,
+    managedOutputs,
+    planSummary,
+    prCommentBody,
+    writeOutputs,
+} from "./files.js";
 import {
     collectIssues,
     DEFAULT_SKIP_LABEL,
@@ -44,6 +52,43 @@ function currentVersion(latestName: string | undefined, prefix: string): string 
         throw new Error(`latest tag '${latestName}' does not start with tag_prefix '${prefix}'`);
     }
     return latestName.slice(prefix.length);
+}
+
+/** Snapshot every file apply may write before commit; absent files map to null. */
+function snapshotFiles(files: Config["workflow"]["files"]): Map<string, string | null> {
+    const paths = new Set<string>([
+        ...files.version_patterns.map((pattern) => pattern.path),
+        ...managedOutputs(files),
+    ]);
+    const snapshot = new Map<string, string | null>();
+    for (const path of paths) {
+        try {
+            snapshot.set(path, readFileSync(path, "utf8"));
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                snapshot.set(path, null);
+            } else {
+                throw error;
+            }
+        }
+    }
+    return snapshot;
+}
+
+/** Best-effort restore of a snapshot; never masks the error that triggered it. */
+function restoreSnapshot(snapshot: Map<string, string | null>): void {
+    for (const [path, content] of snapshot) {
+        try {
+            if (content === null) {
+                rmSync(path, { force: true });
+            } else {
+                mkdirSync(dirname(path), { recursive: true });
+                writeFileSync(path, content, "utf8");
+            }
+        } catch {
+            // Keep restoring the remaining files; the original error wins.
+        }
+    }
 }
 
 /** Read-only diagnostics for an open PR; posts the generic checklist comment. */
@@ -133,24 +178,38 @@ export async function applyRelease(
     const effectivePlan: ReleasePlan = { ...plan, released: willRelease };
 
     // Managed outputs follow the same write policy as version patterns: only
-    // written when changes are actually committed (never in dry-run).
+    // written when changes are actually committed (never in dry-run, which
+    // also skips the rollback snapshot).
     const write = files.apply_changes && !dryRun;
-    const changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
-    const trace = write ? deps.writeOutputs(files, effectivePlan) : [];
-    if (dryRun) {
-        return { plan: effectivePlan, diagnostics, skipped: true, skipReason: "dry-run" };
-    }
-
-    // Build and pack dist assets before committing, so a dist failure does not
-    // leave a pushed version-bump commit without its tag/release.
     const assets: string[] = [];
-    if (willRelease) {
-        if (dist.command) {
-            deps.runDistCommands(dist.command);
+    let changed: string[] = [];
+    let trace: string[] = [];
+    let snapshot: Map<string, string | null> | undefined;
+    try {
+        snapshot = write ? snapshotFiles(files) : undefined;
+        changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
+        trace = write ? deps.writeOutputs(files, effectivePlan) : [];
+        if (dryRun) {
+            return { plan: effectivePlan, diagnostics, skipped: true, skipReason: "dry-run" };
         }
-        if (dist.dir) {
-            assets.push(deps.packDist(dist.dir, plan.version));
+
+        // Build and pack dist assets before committing, so a dist failure does not
+        // leave a pushed version-bump commit without its tag/release.
+        if (willRelease) {
+            if (dist.command) {
+                deps.runDistCommands(dist.command);
+            }
+            if (dist.dir) {
+                assets.push(deps.packDist(dist.dir, plan.version));
+            }
         }
+    } catch (error) {
+        // Any failure before commitFiles rolls the written files back and
+        // deletes newly created ones; the original error is rethrown.
+        if (snapshot) {
+            restoreSnapshot(snapshot);
+        }
+        throw error;
     }
 
     const toCommit = new Set([...changed, ...trace]);
