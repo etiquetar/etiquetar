@@ -77,8 +77,9 @@
 - Bump with `npm version patch|minor|major --no-git-tag-version` in a PR, then
   merge with squash. `publish.yml` publishes the exact version and creates the
   GitHub Release on `push` to `main`.
-- Maintain the moving major tag (`v2`) pointing at the latest release commit so
-  `uses: etiquetar/etiquetar@v2` works.
+- Maintain the moving major tag (`v3` at the time of writing) pointing at the
+  latest release commit so `uses: etiquetar/etiquetar@v3` works. Previous major
+  tags (such as `v2`) stay frozen at their last release for existing consumers.
 
 ## Pull requests by agents
 
