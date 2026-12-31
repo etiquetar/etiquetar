@@ -29,21 +29,21 @@ export function createGhAdapter(): PlatformAdapter {
                 "view",
                 String(number),
                 "--json",
-                "number,title,labels,body,merged",
+                "number,title,labels,body,state",
             ]);
             const data = JSON.parse(json) as {
                 number: number;
                 title: string;
                 labels: Array<{ name: string }>;
                 body: string;
-                merged: boolean;
+                state: string;
             };
             return {
                 number: data.number,
                 title: data.title,
                 labels: data.labels.map((label) => label.name),
                 body: data.body ?? "",
-                merged: data.merged,
+                merged: data.state === "MERGED",
                 closesIssues: [],
             };
         },

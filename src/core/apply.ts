@@ -8,6 +8,7 @@ import {
     planRelease,
     type ReleasePlan,
     type Signals,
+    VersionChangeError,
 } from "./plan.js";
 import type { PlatformAdapter } from "./types.js";
 
@@ -59,9 +60,17 @@ export async function applyRelease(
     const current = latest ? latest.name.slice(prefix.length) : "0.0.0";
     const skipLabel = config.workflow.policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
     const skipAuthorized = (await adapter.isSkipAuthorized?.(prNumber, skipLabel)) ?? false;
-    const plan = planRelease(config, signals, current, skipAuthorized);
     const { files, dist, publish } = config.workflow;
     const dryRun = overrides.dry_run ?? publish.dry_run;
+    let plan: ReleasePlan | undefined;
+    try {
+        plan = planRelease(config, signals, current, skipAuthorized);
+    } catch (error) {
+        // In dry-run a missing version decision is informational, not fatal.
+        if (!(dryRun && error instanceof VersionChangeError)) {
+            throw error;
+        }
+    }
 
     if (!plan) {
         return { diagnostics, skipped: true };
