@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.6.1](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.1)
+
+- ci: build etiquetar CLI outside dist in publish (#62)
+
+- Release: [5.6.1](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.1)
+- Dist: dist-5.6.1-dist.tar.gz
+
 ## [5.6.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.0)
 
 - [feat: accept plain Conventional Commit prefixes in pr_title](https://github.com/etiquetar/etiquetar/commit/430de43038ea93f389d762173dc21e17923ed0e3)
