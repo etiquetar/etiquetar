@@ -62,10 +62,12 @@ workflow:
         # it defaults to "{version}"). Must not overlap
         # decision_trace_file, release_notes_file or changelog_file.
         version_patterns: []
-        # Example for a plain VERSION file (literal: replacement optional):
+        # Example for a plain VERSION file holding only the current version
+        # (literal: pattern is the current text; omitted replacement defaults
+        # to "{version}", so the trailing newline after the match is kept):
         # - path: VERSION
         #   mode: literal
-        #   pattern: "{version}\n"
+        #   pattern: "1.2.3"
         # Example for package.json (if this repo publishes a package):
         # - path: package.json
         #   mode: regexp
