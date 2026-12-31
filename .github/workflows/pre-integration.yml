@@ -38,4 +38,4 @@ jobs:
               run: npm run build
 
             - name: Doctor (read-only)
-              run: node dist/cli.mjs doctor --config docs/etiquetar.yml
+              run: node dist/cli.mjs doctor --config .github/etiquetar.yml
