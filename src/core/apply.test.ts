@@ -67,7 +67,11 @@ describe("applyRelease with mocked adapter and deps", () => {
 
         expect(result.plan?.version).toBe("1.3.0");
         expect(result.plan?.tag).toBe("v1.3.0");
-        expect(deps.writeOutputs).toHaveBeenCalledOnce();
+        expect(result.plan?.released).toBe(true);
+        expect(deps.writeOutputs).toHaveBeenCalledWith(
+            config.workflow.files,
+            expect.objectContaining({ released: true }),
+        );
         expect(deps.applyVersionPatterns).toHaveBeenCalledWith(config.workflow.files, "1.3.0");
         expect(adapter.commitFiles).toHaveBeenCalledWith(
             ["package.json", "DECISION.md"],
@@ -75,16 +79,21 @@ describe("applyRelease with mocked adapter and deps", () => {
         );
         expect(deps.runDistCommands).toHaveBeenCalledWith("npm run build");
         expect(deps.packDist).toHaveBeenCalledWith("dist", "1.3.0");
+        // Dist is built and packed before the bump commit is pushed.
+        expect(vi.mocked(deps.packDist).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(adapter.commitFiles).mock.invocationCallOrder[0],
+        );
         expect(adapter.createTag).toHaveBeenCalledWith("v1.3.0", "def");
         expect(adapter.createRelease).toHaveBeenCalledWith({
             tag: "v1.3.0",
             name: "v1.3.0",
             notes: expect.stringContaining("Add feature"),
             assets: ["/tmp/opencode/dist-1.3.0-dist.tar.gz"],
+            prerelease: false,
         });
     });
 
-    it("tags latest.sha when no files were committed", async () => {
+    it("tags the current HEAD sha when no files were committed", async () => {
         const adapter = mockAdapter();
         const deps: ApplyDeps = {
             ...mockDeps(),
@@ -93,14 +102,28 @@ describe("applyRelease with mocked adapter and deps", () => {
         };
         await applyRelease(config, adapter, 42, {}, deps);
         expect(adapter.commitFiles).not.toHaveBeenCalled();
-        expect(adapter.createTag).toHaveBeenCalledWith("v1.3.0", "abc");
-        expect(adapter.getHeadSha).not.toHaveBeenCalled();
+        expect(adapter.getHeadSha).toHaveBeenCalledOnce();
+        expect(adapter.createTag).toHaveBeenCalledWith("v1.3.0", "def");
+    });
+
+    it("marks the release as prerelease when the version contains a hyphen", async () => {
+        const adapter = mockAdapter(["release:rc"]);
+        const deps = mockDeps();
+        await applyRelease(config, adapter, 42, {}, deps);
+        expect(adapter.createRelease).toHaveBeenCalledWith(
+            expect.objectContaining({ prerelease: true }),
+        );
     });
 
     it("skips release creation and dist build when skipRelease is set", async () => {
         const adapter = mockAdapter();
         const deps = mockDeps();
-        await applyRelease(config, adapter, 42, { skipRelease: true }, deps);
+        const result = await applyRelease(config, adapter, 42, { skipRelease: true }, deps);
+        expect(result.plan?.released).toBe(false);
+        expect(deps.writeOutputs).toHaveBeenCalledWith(
+            config.workflow.files,
+            expect.objectContaining({ released: false }),
+        );
         expect(adapter.createTag).toHaveBeenCalledOnce();
         expect(adapter.createRelease).not.toHaveBeenCalled();
         expect(deps.runDistCommands).not.toHaveBeenCalled();
@@ -162,6 +185,16 @@ describe("applyRelease with mocked adapter and deps", () => {
         const adapter = mockAdapter(["fix", "feature", "skip-version"], true);
         const deps = mockDeps();
         await expect(applyRelease(config, adapter, 42, {}, deps)).rejects.toThrow(
+            /ambiguous version labels in source 'pr': fix, feature/,
+        );
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
+    });
+
+    it("throws on ambiguous labels in dry-run instead of swallowing the decision", async () => {
+        const adapter = mockAdapter(["fix", "feature"]);
+        const deps = mockDeps();
+        await expect(applyRelease(config, adapter, 42, { dry_run: true }, deps)).rejects.toThrow(
             /ambiguous version labels in source 'pr': fix, feature/,
         );
         expect(adapter.createTag).not.toHaveBeenCalled();
