@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.4.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.4.0)
+
+- [feat: render changelog entries from merged PR commit messages](https://github.com/etiquetar/etiquetar/commit/a939da7c290b727eabf1b136d590f7666721b361)
+
+- Release: [5.4.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.4.0)
+- Dist: dist-5.4.0-dist.tar.gz
+
 ## [5.3.1](https://github.com/etiquetar/etiquetar/releases/tag/v5.3.1)
 
 - [fix: use PR title and body in changelog entries and omit empty template lines](https://github.com/etiquetar/etiquetar/pull/51)
