@@ -242,6 +242,37 @@ describe("createGhAdapter", () => {
         expect(execFileSync).not.toHaveBeenCalled();
     });
 
+    it("matches label names case-insensitively", async () => {
+        const timeline = JSON.stringify([
+            [
+                {
+                    event: "labeled",
+                    label: { name: "Skip-Version" },
+                    actor: { login: "alice" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"SKIP-VERSION"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        expect(
+            ghCalls().some((args) =>
+                args.some((arg) => arg.includes("/collaborators/alice/permission")),
+            ),
+        ).toBe(true);
+    });
+
+    it("rejects an empty pr comment marker before querying comments", async () => {
+        await expect(
+            createGhAdapter().postPrComment(42, "  \t\n", "new body"),
+        ).rejects.toThrow(/pr_comment_marker must not be empty/);
+        expect(spawn).not.toHaveBeenCalled();
+    });
+
     describe("createRelease", () => {
         it("creates a stable release with --verify-tag and assets", async () => {
             ghRespond(() => "");

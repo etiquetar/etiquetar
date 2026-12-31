@@ -170,8 +170,11 @@ export function createGhAdapter(): PlatformAdapter {
             } catch {
                 return false;
             }
+            const target = label.toLowerCase();
+            const matchesLabel = (event: TimelineEvent): boolean =>
+                event.label?.name?.toLowerCase() === target;
             if (
-                !timeline.some((event) => event.event === "labeled" && event.label?.name === label)
+                !timeline.some((event) => event.event === "labeled" && matchesLabel(event))
             ) {
                 return false;
             }
@@ -190,12 +193,12 @@ export function createGhAdapter(): PlatformAdapter {
             } catch {
                 return false;
             }
-            if (!labels.includes(label)) {
+            if (!labels.some((name) => name.toLowerCase() === target)) {
                 return false;
             }
             const actors = new Set(
                 timeline
-                    .filter((event) => event.event === "labeled" && event.label?.name === label)
+                    .filter((event) => event.event === "labeled" && matchesLabel(event))
                     .map((event) => event.actor?.login)
                     .filter(
                         (actor): actor is string => actor !== undefined && GITHUB_LOGIN.test(actor),
@@ -293,6 +296,9 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async postPrComment(number: number, marker: string, body: string): Promise<void> {
+            if (marker.trim().length === 0) {
+                throw new Error("pr_comment_marker must not be empty");
+            }
             const json = await gh([
                 "api",
                 `repos/{owner}/{repo}/issues/${number}/comments`,
