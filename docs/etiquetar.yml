@@ -4,8 +4,8 @@
 # release automation. The `workflow` block drives decisions and effects;
 # `version` is passed to @etiquetar/etiquetar-semver (writeConfig/nextVersion).
 # The action exposes specific inputs (config, doctor, pr, dry_run, pr_comment,
-# skip_release) and the CLI has its own flags; unset optional inputs inherit
-# their values from the YAML config.
+# skip_release, github_token) and the CLI has its own flags; unset optional
+# inputs inherit their values from the YAML config.
 #
 # Config is language-agnostic: there is no npm/cargo/maven-specific key.
 # Use `files.version_patterns` to update any text file and `dist` to build and
@@ -24,7 +24,8 @@ workflow:
 
     release:
         # Minimum impact that authorizes a release: patch, minor, major or null.
-        # With patch, any bump releases; with null, only a label in `labels` does.
+        # With patch, any bump releases; with null, impact labels never authorize
+        # a release — only a release format label in `labels` decides.
         # Ambiguity is checked before release_at, so conflicting labels fail even
         # when their impact would be below the minimum.
         release_at: patch
@@ -57,8 +58,8 @@ workflow:
         # the planned version. Paths are workspace-relative. Patterns are
         # capped at 500 chars, reject nested quantifiers (ReDoS protection)
         # and are bounded by max_matches. `replacement` is required when
-        # mode is regexp and optional for literal (when omitted, `pattern`
-        # itself is used as the replacement). Must not overlap
+        # mode is regexp and optional for literal (when omitted for literal,
+        # it defaults to "{version}"). Must not overlap
         # decision_trace_file, release_notes_file or changelog_file.
         version_patterns: []
         # Example for a plain VERSION file (literal: replacement optional):
