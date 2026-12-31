@@ -220,7 +220,7 @@ const filesSchema = z
         changelog_entry_template: z
             .string()
             .min(1)
-            .default("- [{commit_title}]({commit_url})\n  {commit_msg}"),
+            .default("- [{commit_title}]({commit_url})\n{commit_msg}"),
         apply_changes: z.boolean().default(true),
     })
     .prefault({});
