@@ -154,9 +154,7 @@ export function createGhAdapter(): PlatformAdapter {
                 const pages: unknown = JSON.parse(
                     await gh([
                         "api",
-                        "repos/{owner}/{repo}/issues/{number}/timeline",
-                        "-f",
-                        `number=${number}`,
+                        `repos/{owner}/{repo}/issues/${number}/timeline`,
                         "--paginate",
                         "--slurp",
                     ]),
@@ -180,9 +178,7 @@ export function createGhAdapter(): PlatformAdapter {
             try {
                 const output = await gh([
                     "api",
-                    "repos/{owner}/{repo}/issues/{number}/labels",
-                    "-f",
-                    `number=${number}`,
+                    `repos/{owner}/{repo}/issues/${number}/labels`,
                     "--paginate",
                     "--jq",
                     ".[] | .name",
