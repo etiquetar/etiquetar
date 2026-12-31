@@ -1,22 +1,43 @@
-# Etiquetar configuration.
+# Etiquetar configuration — documented, parse-tested example.
 #
-# This file is both the documented example and the live configuration for
-# release automation. The `workflow` block drives decisions and effects;
-# `version` is passed to @etiquetar/etiquetar-semver (writeConfig/nextVersion).
-# The action exposes specific inputs (config, doctor, pr, dry_run, pr_comment,
-# skip_release, github_token) and the CLI has its own flags; unset optional
-# inputs inherit their values from the YAML config.
+# This file is a documented example, not this repository's live release
+# configuration: this repo's own publish.yml never loads it (publishing is
+# driven by the `version` field in package.json); the test suite only parses
+# it as a sample. Copy and adapt it in a consumer repository. The `workflow`
+# block drives decisions and effects; `version` is passed to
+# @etiquetar/etiquetar-semver (writeConfig/nextVersion). The action exposes
+# specific inputs (config, doctor, pr, dry_run, pr_comment, skip_release,
+# github_token) and the CLI has its own flags; unset optional inputs inherit
+# their values from this YAML config.
 #
 # Config is language-agnostic: there is no npm/cargo/maven-specific key.
 # Use `files.version_patterns` to update any text file and `dist` to build and
 # attach a generated artifact to the release without committing it to git.
+#
+# Shape — strict and required/optional surface:
+# - The document must be a YAML object with a `workflow` key. Every object is
+#   strict: unknown keys fail parsing anywhere in the document.
+# - Required groups: `label` (major/minor/patch, each a non-empty string),
+#   `release` (`release_at` is REQUIRED and nullable — see below; `labels`
+#   defaults to {}), and `policies` (`sources` is a non-empty array).
+# - Optional groups: `pr_name`, `files`, `dist` and `publish` may be omitted
+#   entirely; each then defaults to {} and every key inside takes its schema
+#   default (noted per key below). `version` defaults to {} and is delegated
+#   to @etiquetar/etiquetar-semver; an invalid `version` block fails parsing
+#   wrapped as "invalid 'version' configuration".
+# - Runtime note: the composite action provisions Node 22, runs `npm ci` and
+#   builds the action in its own action_path, while this config's file, git
+#   and dist operations run in the consumer workspace (the working directory).
 
 workflow:
     # 1. Version decision ---------------------------------------------------
     # Impact labels, case-insensitive. Exactly one decision label (one impact
-    # label or one release format label) is allowed; repeated identical labels
-    # count once. Multiple distinct decision labels are ambiguous and fail with
-    # VersionChangeError listing the conflicting labels.
+    # label or one release format label) is allowed in the deciding source;
+    # repeated identical labels count once. Ambiguity counts distinct impacts
+    # plus distinct release formats in that source: more than one in total
+    # fails with VersionChangeError listing the conflicts — even when the same
+    # label value is bound to two release formats (that is still 2 formats).
+    # Ambiguity is checked before release_at and before any skip bypass.
     label:
         major: breaking
         minor: feature
@@ -24,23 +45,33 @@ workflow:
 
     # PR title patterns (optional): case-insensitive regexps matched against
     # the PR title, keyed by impact. Each list defaults to empty when the
-    # key is omitted. A title match yields only an impact (major/minor/patch);
-    # release formats still come only from labels. A title match is subject
-    # to the same ambiguity and release_at rules as labels: distinct matching
-    # impacts fail with VersionChangeError, and release_at may still keep a
-    # below-minimum impact from authorizing a release. Conventional commits
-    # example:
+    # key is omitted. Every pattern is validated at parse time (min 1 char,
+    # max 500 chars, must compile as a regexp, nested quantifiers rejected
+    # as a ReDoS guard) even when unused, but the patterns are inert unless
+    # `pr_name` is listed in policies.sources below. A title match yields
+    # only an impact (major/minor/patch); release formats still come only
+    # from labels. A title match is subject to the same ambiguity and
+    # release_at rules as labels: distinct matching impacts fail with
+    # VersionChangeError, and release_at may still keep a below-minimum
+    # impact from authorizing a release. The matched pattern strings
+    # themselves (deduplicated) are the evidence labels recorded for a
+    # `pr_name` decision. Conventional commits example:
     # pr_name:
     #     major: ['^[a-z]+(\([^)]*\))?!:']
     #     minor: ['^feat(\([^)]*\))?:']
     #     patch: ['^fix(\([^)]*\))?:']
 
     release:
-        # Minimum impact that authorizes a release: patch, minor, major or null.
-        # With patch, any bump releases; with null, impact labels never authorize
-        # a release — only a release format label in `labels` decides.
-        # Ambiguity is checked before release_at, so conflicting labels fail even
-        # when their impact would be below the minimum.
+        # Minimum impact that authorizes a release: patch, minor, major or
+        # null. The key is REQUIRED with no default; `null` is only valid as
+        # an explicit value. With patch, any bump releases; with null, impact
+        # hits never authorize a release — neither impact labels nor pr_name
+        # title matches — only a release format label in `labels` decides.
+        # A release format hit counts as patch for this minimum, so a format
+        # label alone fails (below-minimum) when release_at is minor/major.
+        # Ambiguity is checked before release_at, so conflicting labels fail
+        # even when their impact would be below the minimum, and a hit below
+        # the minimum is terminal (see policies.sources: no fallthrough).
         release_at: patch
         # Prerelease labels keyed by format names from `version.formats` below.
         labels:
@@ -53,35 +84,82 @@ workflow:
         # that source must be unambiguous (exactly one decision), with no
         # fallthrough to later sources. Canonical source names are `pr_name`
         # (PR title patterns from `workflow.pr_name`), `pr_labels` (PR labels)
-        # and `issues_labels` (labels collected from issues referenced by the
-        # PR; using it triggers fetching those referenced issues). For the
-        # label sources a decision is any impact or release label; for
-        # `pr_name` it is any matching title pattern. Legacy `pr` and
-        # `issues` are still accepted as aliases for `pr_labels` and
-        # `issues_labels`. Examples: [pr_name, pr_labels, issues_labels], or
-        # just [pr_labels] as below. If no source decides,
-        # VersionChangeError fails the run (no files written, no tag, no release).
+        # and `issues_labels` (labels collected from issues closed by the PR;
+        # using it triggers fetching those issues). For the label sources a
+        # decision is any impact or release label; for `pr_name` it is any
+        # matching title pattern. Legacy `pr` and `issues` are still accepted
+        # as aliases for `pr_labels` and `issues_labels`, but duplicates after
+        # alias normalization are rejected at parse time — [pr, pr_labels],
+        # [issues, issues_labels] and exact repeats all fail. Examples:
+        # [pr_name, pr_labels, issues_labels], or just [pr_labels] as below.
+        #
+        # Only a source with NO hit is skipped. The first source with a hit
+        # is terminal: ambiguity there throws, and a single hit below
+        # `release_at` throws below-minimum naming source, hit and minimum —
+        # there is no fallthrough to later sources, and an authorized skip
+        # label cannot bypass either failure.
+        #
+        # `issues_labels` collects labels only from issues the PR closes via
+        # closing keywords in the PR body (Close/Fixes/Resolves #N, matched
+        # case-insensitively), deduplicated; inaccessible or deleted issues
+        # are silently skipped. Fetching happens only when `issues_labels`
+        # is among the sources.
+        #
+        # If no source decides at all: an authorized skip label (below)
+        # makes the run succeed with no plan, files, tag or release;
+        # otherwise VersionChangeError fails the run — except a dry-run
+        # missing decision, which is swallowed and returns no plan.
         sources:
             - pr_labels
         # Prefix stripped from git tags when discovering the current version.
+        # Default "v"; empty is allowed (doctor skips a falsy prefix, so tags
+        # are then bare versions). Doctor reports an error for a whitespace
+        # prefix, and for any of: glob characters * ? [ , a backslash, the
+        # characters ~ ^ :, "..", a leading "-" or "/", a trailing "/" and
+        # "@{". The current version is bootstrapped only from LOCAL git tags
+        # (`git tag --list "<prefix>*" --sort=-v:refname`): no matching tag
+        # means 0.0.0, and a latest tag whose remainder is not a valid
+        # version fails wrapped with the tag and prefix named — so consumer
+        # checkouts need full history/tags (fetch-depth: 0).
         tag_prefix: v
         # Label an owner or maintainer may apply to explicitly bypass versioning
         # and release when no impact/release label is present. Default:
-        # skip-version. An authorized bypass does not resolve label conflicts:
-        # ambiguous labels still fail with VersionChangeError. Without an
-        # authorized bypass, the run also fails with VersionChangeError so no
-        # tag or release is created by accident.
+        # skip-version (non-empty). Matching is case-insensitive against the
+        # PR's OWN labels only (never labels of linked issues). Authorization
+        # requires all of: a `labeled` timeline event naming this label, the
+        # label still present on the PR, and that actor currently a repository
+        # collaborator with admin/maintain permission (verified via gh api);
+        # any lookup failure silently means not authorized. An authorized
+        # bypass does not resolve label conflicts: ambiguous or below-minimum
+        # hits still fail with VersionChangeError before the skip is consulted.
         skip_version_label: skip-version
 
     # 2. Files committed to the repository ----------------------------------
     files:
         # Literal substrings or bounded regexps, with {version} expanding to
-        # the planned version. Paths are workspace-relative. Patterns are
-        # capped at 500 chars, reject nested quantifiers (ReDoS protection)
-        # and are bounded by max_matches. `replacement` is required when
-        # mode is regexp and optional for literal (when omitted for literal,
-        # it defaults to "{version}"). Must not overlap
-        # decision_trace_file, release_notes_file or changelog_file.
+        # the planned version. Paths are workspace-relative. Field contract:
+        # - path: required, non-empty string.
+        # - mode: required, `literal` or `regexp`.
+        # - pattern: required, 1-500 chars. Regexp patterns must compile and
+        #   must not nest quantifiers (ReDoS guard); validated at parse time.
+        # - replacement: required when mode is regexp; optional for literal
+        #   (when omitted for literal, it defaults to "{version}").
+        # - replace_all: boolean, default false (first match only).
+        # - flags: string, default "". Regexp mode only; only g i m s u y are
+        #   accepted, duplicates are removed, and `g` is stripped from your
+        #   flags and re-added only when replace_all is true. Ignored for
+        #   literal patterns.
+        # - max_matches: integer 1-100, default 1; more matches than this
+        #   throws at apply time.
+        # `{version}` in a regexp PATTERN is regex-escaped before compiling
+        # (so version dots match literally); in the replacement it is the
+        # literal planned version in both modes (literal-mode patterns also
+        # expand {version} literally when searching). Zero matches is a
+        # silent no-op for that pattern. A missing path file is only a doctor
+        # warning, but applying throws (ENOENT) when the pattern is applied.
+        # Paths must not overlap the managed outputs below: overlap is
+        # decided on resolved absolute paths (so ./ aliases count too) and
+        # is a doctor error, and throws again at apply time if reached.
         version_patterns: []
         # Example for a plain VERSION file holding only the current version
         # (literal: pattern is the current text; omitted replacement defaults
@@ -96,17 +174,40 @@ workflow:
         #   replacement: '"version": "{version}"'
         #   max_matches: 1
 
-        # null or path to a JSON file with labels, sources and the decision.
+        # Managed outputs written by etiquetar itself (null disables each).
+        # The three paths must be distinct after path resolution (./ aliases
+        # of the same file collide) and must not overlap any version_patterns
+        # path (also resolve-based); doctor errors on either violation.
+        #
+        # decision_trace_file: JSON object (4-space indent, trailing newline)
+        # with exactly the keys {sources, labels, change, current, version,
+        # released}. `labels` are all labels present on the deciding source
+        # (lowercased, deduplicated), or the matched pr_name patterns when
+        # the title decided. `released` is true only when a release will
+        # actually be created (create_tag && create_release, no skip_release).
         decision_trace_file: null
-        # null or path to a Markdown file with the change and linked PR/issues.
+        # release_notes_file: the plan notes plus a trailing newline — first
+        # line "## <PR title> (#<number>)", then one "- Closes #<issue>:
+        # <issue title>" line per closed issue fetched via issues_labels.
+        # It is plain notes text only; there is no change object in it.
         release_notes_file: null
-        # null or path to a changelog updated under a `## <version>` heading.
+        # changelog_file: a Markdown changelog kept under "## <version>".
+        # A missing file is seeded with "# Changelog\n"; the new entry is
+        # inserted right after the "# Changelog" heading when present, else
+        # at the top; an existing "## <version>" heading makes the update a
+        # no-op (deduplicated). A leading BOM is preserved, and when the
+        # existing body contains CRLF the entry (and notes) use CRLF.
         changelog_file: null
 
         # Write managed outputs and stage and commit the files changed above
-        # when there is a diff. When false, no pattern or managed output files
-        # are written and no commit is created. Skipped in dry-run. Pushes made
-        # with GITHUB_TOKEN do not trigger other workflows.
+        # when there is a diff. The gates are independent: `false` writes no
+        # pattern or managed-output files and creates no bump commit, but
+        # dist commands, the tag and the Release still run; `true` writes the
+        # files locally BEFORE dist runs, so a dist failure leaves a dirty,
+        # uncommitted tree (no commit, tag or release from that run); `true`
+        # with no diff creates no commit. The bump commit message is
+        # `chore: release <tag>`, pushed to origin HEAD. Skipped in dry-run.
+        # Pushes made with GITHUB_TOKEN do not trigger other workflows.
         apply_changes: true
 
     # 3. Generated distribution artifact (never committed) ------------------
@@ -114,9 +215,12 @@ workflow:
     # `files` are updated and before the release is created, so the build sees
     # the new version. `dir` is packed and attached as a release asset; it is
     # NOT staged or committed. Both are skipped unless a tag and release will
-    # actually be created.
-    # Commands run via `/bin/sh -c` (POSIX shell) from this trusted repository
-    # configuration; `dir` is never committed (runtime-only).
+    # actually be created (create_tag && create_release, no skip_release).
+    # Commands run sequentially via `/bin/sh -c` with inherited stdio from the
+    # consumer workspace, using this trusted repository configuration.
+    # `dir` must be an existing directory when packed (otherwise packing
+    # throws); it is tarred into a fresh temp directory as
+    # `dist-<version>-<basename(dir)>.tar.gz` and attached to the Release.
     # Set `dir: null` to disable the asset; set `command: null` (or []) to
     # disable the build.
     dist:
@@ -130,21 +234,46 @@ workflow:
     # 4. Platform effects ---------------------------------------------------
     publish:
         # Create git tag <tag_prefix><version> when a release is authorized.
+        # The tag always points at the current HEAD at tagging time (after
+        # the optional bump commit). Re-tagging the SAME sha is idempotent;
+        # an existing tag at a different sha throws. This gate is independent
+        # of apply_changes: create_tag: false still commits the bump files.
         create_tag: true
-        # Create a platform Release for that tag (requires create_tag: true).
+        # Create a platform Release for that tag (requires create_tag: true;
+        # parse time rejects create_release without create_tag). The Release
+        # is created with name = tag and body = plan notes, always with
+        # --verify-tag, plus --prerelease when the planned version contains
+        # "-". Dist assets are attached only on this path.
         create_release: true
         # Compute the plan without writing files (including managed outputs),
         # building, committing, tagging or releasing.
         dry_run: false
         # Post or update a single marked checklist comment on the PR describing
-        # what merging will do. Never contains version numbers.
+        # what merging will do. Never contains version numbers. Only used on
+        # the open-PR check path; ignored on the release path.
         pr_comment: true
+        # Marker identifying that single comment. Default
+        # "<!-- etiquetar:release-summary -->"; must be non-empty, and a
+        # value containing a newline or only whitespace is rejected at parse.
         pr_comment_marker: "<!-- etiquetar:release-summary -->"
 
 # Diagnostics are not a config key: run read-only checks with the `doctor`
 # action input (`doctor: "true"`, default false) or the `doctor` CLI subcommand
-# (`etiquetar doctor`, no `--pr` needed). The action input fails the run on
-# error diagnostics; the CLI subcommand exits 1 on error diagnostics.
+# (`etiquetar doctor`, no `--pr` needed). Diagnostics are always computed and
+# printed, even when the action doctor input is false; gating differs: the
+# action blocks writes (and exits 1) only when doctor is "true" and errors are
+# present, while CLI `plan`/`apply` always run with doctor enabled (errors
+# block and exit 1) and CLI `doctor` exits 1 on errors. Warnings never fail.
+# Error catalogue: a release label referencing a format not defined in
+# version.formats; version_patterns problems (managed outputs not distinct,
+# a pattern path overlapping a managed output, invalid regexp/flags); label
+# collisions matched case-insensitively (impact vs impact, impact vs release,
+# release vs release, skip label vs any reserved decision label); invalid
+# tag_prefix values (listed under policies.tag_prefix above); and
+# create_release without create_tag (parse time normally rejects this first).
+# Warning catalogue: a version_patterns path that does not exist locally
+# (applying it still throws), dist.dir set without dist.command (may pack a
+# stale directory), and dist.dir already existing in the workspace.
 
 # @etiquetar/etiquetar-semver configuration (version formatting).
 # Named formats must match keys used in workflow.release.labels above.
