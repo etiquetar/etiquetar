@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { WorkflowConfig } from "../config.js";
-import type { ReleasePlan } from "./plan.js";
+import type { Source, WorkflowConfig } from "../config.js";
+import { DEFAULT_SKIP_LABEL, type ReleasePlan } from "./plan.js";
 
 function writeText(path: string, content: string): void {
     mkdirSync(dirname(path), { recursive: true });
@@ -74,13 +74,18 @@ export function planSummary(plan: ReleasePlan): Record<string, unknown> {
 export function applyVersionPatterns(files: WorkflowConfig["files"], version: string): string[] {
     const managed = new Set(managedOutputs(files).map((path) => resolve(path)));
     const changed: string[] = [];
+    const changedKeys = new Set<string>();
+    // Staged by resolved path so equivalent spellings (`package.json`,
+    // `./package.json`, `sub/../package.json`) share one buffer: later
+    // patterns chain on earlier edits instead of re-reading the file.
     const staged = new Map<string, string>();
 
     for (const pattern of files.version_patterns) {
-        if (managed.has(resolve(pattern.path))) {
+        const key = resolve(pattern.path);
+        if (managed.has(key)) {
             throw new Error(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
-        const source = staged.get(pattern.path) ?? readFileSync(pattern.path, "utf8");
+        const source = staged.get(key) ?? readFileSync(key, "utf8");
         const template =
             pattern.replacement ?? (pattern.mode === "literal" ? "{version}" : pattern.pattern);
         const replacement = expand(template, version);
@@ -114,8 +119,11 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
             );
         }
         if (result !== source) {
-            staged.set(pattern.path, result);
-            changed.push(pattern.path);
+            staged.set(key, result);
+            if (!changedKeys.has(key)) {
+                changedKeys.add(key);
+                changed.push(pattern.path);
+            }
         }
     }
 
@@ -178,19 +186,32 @@ export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan):
     return written;
 }
 
-/** Generic checklist body for a PR comment. Never includes a version number. */
+function sourceChecklistItem(source: Source, impactLabels: string): string {
+    if (source === "pr_name") {
+        return "- [ ] PR title matches a `pr_name` pattern for the intended impact (major, minor or patch)";
+    }
+    if (source === "pr_labels") {
+        return `- [ ] Impact or release label on the PR itself (\`pr_labels\`): ${impactLabels}`;
+    }
+    return `- [ ] Impact or release label on a referenced issue closed by this PR (\`issues_labels\`): ${impactLabels}`;
+}
+
+/** Source-aware checklist body for a PR comment. Never includes a version number. */
 export function prCommentBody(marker: string, config: ConfigLike): string {
     const { label, policies } = config;
+    const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
+    const impactLabels = `\`${label.major}\` (major), \`${label.minor}\` (minor), \`${label.patch}\` (patch)`;
     return [
         marker,
         "## Etiquetar release summary",
         "",
         `Sources checked in order: ${policies.sources.map((s) => `\`${s}\``).join(", ")}.`,
-        `Impact labels: \`${label.major}\` (major), \`${label.minor}\` (minor), \`${label.patch}\` (patch).`,
+        `Impact labels: ${impactLabels}.`,
         "",
-        "- [ ] Impact label on the PR or its referenced issues",
+        ...policies.sources.map((source) => sourceChecklistItem(source, impactLabels)),
         "- [ ] Release authorized by `release_at` or a release label",
         "- [ ] Tag, Release and files will be created on merge",
+        `- [ ] Authorized skip: the \`${skipLabel}\` label on the PR, applied by an owner or maintainer, bypasses versioning when no source decides`,
     ].join("\n");
 }
 
