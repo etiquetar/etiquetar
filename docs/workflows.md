@@ -12,11 +12,14 @@ commit (`github.sha`), then runs `npm ci` → `npm run format` →
 `npm run build` → `npm run publint` → `npm run attw` → `npm pack --dry-run` →
 a `npm pkg fix` diff on a copy of `package.json`.
 
-Formatting fixes are committed separately at the end of the job, after all
-checks pass: only files changed by `npm run format` are staged, and the step is
-`pull_request`-event-only (a manual `workflow_dispatch` run formats and checks
-but never commits fixes), and is also skipped for forks, deleted PR branches
-and the bot's own formatting commits.
+Formatting fixes are committed separately at the end of the job. The commit
+step runs with `if: always()`, so it runs even when earlier checks fail,
+provided `npm run format` recorded changes: a missing changes file
+(`/tmp/format-changes`) makes the step skip cleanly, and only files changed
+by `npm run format` are staged. The step is `pull_request`-event-only (a
+manual `workflow_dispatch` run formats and checks but never commits fixes),
+and is also skipped for forks, deleted PR branches and the bot's own
+formatting commits.
 
 ## Publish (`publish.yml`)
 
@@ -65,19 +68,22 @@ The `publish` job then, in order:
    existing tag skips the release, and any other `ls-remote` failure (neither
    0 nor 2) fails the job with the remote's error shown.
 
-This workflow never moves the moving major tag (`v4`): it only creates the
+This workflow never moves the moving major tag (`v5`): it only creates the
 exact `v<version>` release above. After a successful publish, a maintainer
-must manually move the major tag (e.g. `v4`) to the release commit so
-`uses: etiquetar/etiquetar@v4` keeps tracking the latest release. That `@v4`
+must manually move the major tag (e.g. `v5`) to the release commit so
+`uses: etiquetar/etiquetar@v5` keeps tracking the latest release. That `@v5`
 is a git ref of this repository, not the npm package
-`@etiquetar/etiquetar`.
+`@etiquetar/etiquetar`. Previous major tags (`v4`, `v3`) stay frozen at
+their last release for existing consumers.
 
 For consumer repositories, the composite action itself provisions Node 22
-(`setup-node@v6`), installs with `npm ci` (needs network) and builds the
-action in its own `github.action_path` on a Linux runner, while the run step
-executes in the consumer workspace — so config-relative file, `git` and `dist`
-operations act on the consumer checkout. Both of this repository's workflows
-above likewise run on `ubuntu-latest` with Node 22.
+(`setup-node@v6`, with the npm cache configured for the runtime build:
+`cache: npm` keyed on the action's `package-lock.json`), installs with
+`npm ci` (needs network) and builds the action in its own
+`github.action_path` on a Linux runner, while the run step executes in the
+consumer workspace — so config-relative file, `git` and `dist` operations
+act on the consumer checkout. Both of this repository's workflows above
+likewise run on `ubuntu-latest` with Node 22.
 
 The action and local CLI (`etiquetar doctor|plan|apply`) share the core
 decision/files/dist/tag/release logic for consumer repositories. They do not
