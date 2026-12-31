@@ -106,6 +106,43 @@ files:
         expect(readFileSync(second, "utf8")).toBe("1.0.0 1.0.0\n");
     });
 
+    it("throws when a pattern matches zero times by default", () => {
+        const path = join(dir, "package.json");
+        writeFileSync(path, '{"version": "1.0.0"}\n');
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${path}
+          mode: literal
+          pattern: "9.9.9"
+`);
+        expect(() => applyVersionPatterns(files, "1.3.0")).toThrow(
+            `pattern for '${path}' matched 0 times (min 1)`,
+        );
+        expect(readFileSync(path, "utf8")).toBe('{"version": "1.0.0"}\n');
+    });
+
+    it("allows a zero-match no-op when min_matches is 0", () => {
+        const path = join(dir, "package.json");
+        writeFileSync(path, '{"version": "1.0.0"}\n');
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${path}
+          mode: literal
+          pattern: "9.9.9"
+          min_matches: 0
+`);
+        expect(applyVersionPatterns(files, "1.3.0")).toEqual([]);
+        expect(readFileSync(path, "utf8")).toBe('{"version": "1.0.0"}\n');
+    });
+
     it("dedupes the g flag and escapes version metacharacters in regexp expansion", () => {
         const path = join(dir, "package.json");
         writeFileSync(path, "version: 1.0.0+build\n");
