@@ -728,6 +728,64 @@ version: { format: "{major}.{minor}.{patch}" }
         });
     });
 
+    it("ignores pr_title matches beyond the first 500 characters of the title", () => {
+        const needleConfig = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    pr_title:
+        major: []
+        minor: ["needle"]
+        patch: []
+    release: { release_at: patch, labels: {} }
+    policies: { sources: [pr_title], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version: { format: "{major}.{minor}.{patch}" }
+`);
+        // Match starts after the 500-char prefix: truncated away, so no hit.
+        expect(
+            catchVersionError(() =>
+                decideChange(
+                    needleConfig,
+                    { pr: pr([], `${"x".repeat(600)} needle`), issues: [] },
+                    false,
+                ),
+            ).reason,
+        ).toBe("missing");
+        // Match straddling the boundary is truncated to "needl": still no hit.
+        expect(
+            catchVersionError(() =>
+                decideChange(
+                    needleConfig,
+                    { pr: pr([], `${"x".repeat(495)}needle`), issues: [] },
+                    false,
+                ),
+            ).reason,
+        ).toBe("missing");
+        // Match ending exactly at character 500 is within the prefix.
+        expect(
+            decideChange(
+                needleConfig,
+                { pr: pr([], `${"x".repeat(494)}needle`), issues: [] },
+                false,
+            ),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "minor" },
+            sources: ["pr_title"],
+            labels: ["needle"],
+        });
+        // A long title whose match is early still matches after truncation.
+        expect(
+            decideChange(
+                prTitleConfig("pr_title"),
+                { pr: pr([], `feat: ${"x".repeat(600)}`), issues: [] },
+                false,
+            ),
+        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr_title"] });
+    });
+
     it("does not derive release formats from the PR title", () => {
         const named = prTitleConfig("pr_title");
         expect(

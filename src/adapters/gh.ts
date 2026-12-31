@@ -10,12 +10,23 @@ const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const VERSION_SUFFIX =
     /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
+const MAX_GH_OUTPUT_BYTES = 10 * 1024 * 1024;
+
 /** Parse newline-delimited JSON output from `gh api --paginate --jq`. */
 export function parseJsonLines(output: string): unknown[] {
-    return output
-        .split("\n")
-        .filter((line) => line.trim().length > 0)
-        .map((line) => JSON.parse(line) as unknown);
+    const values: unknown[] = [];
+    for (const line of output.split("\n")) {
+        const trimmed = line.trim();
+        if (trimmed.length === 0) {
+            continue;
+        }
+        try {
+            values.push(JSON.parse(trimmed) as unknown);
+        } catch {
+            // Ignore malformed non-JSON lines (e.g. `gh` warning lines on stdout).
+        }
+    }
+    return values;
 }
 
 function commandError(action: string, error: unknown): Error {
@@ -29,14 +40,39 @@ function gh(args: string[], input?: string): Promise<string> {
         const child = spawn("gh", args);
         let stdout = "";
         let stderr = "";
-        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-            stdout += chunk;
+        let outputBytes = 0;
+        let settled = false;
+        const onChunk = (chunk: string, isStdout: boolean): void => {
+            if (settled) {
+                return;
+            }
+            outputBytes += Buffer.byteLength(chunk, "utf8");
+            if (outputBytes > MAX_GH_OUTPUT_BYTES) {
+                settled = true;
+                child.kill?.();
+                reject(commandError(action, new Error("gh output exceeded 10 MiB limit")));
+                return;
+            }
+            if (isStdout) {
+                stdout += chunk;
+            } else {
+                stderr += chunk;
+            }
+        };
+        child.stdout.setEncoding("utf8").on("data", (chunk: string) => onChunk(chunk, true));
+        child.stderr.setEncoding("utf8").on("data", (chunk: string) => onChunk(chunk, false));
+        child.on("error", (error) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            reject(commandError(action, error));
         });
-        child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-            stderr += chunk;
-        });
-        child.on("error", (error) => reject(commandError(action, error)));
         child.on("close", (code) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
             if (code === 0) {
                 resolve(stdout.trim());
             } else {

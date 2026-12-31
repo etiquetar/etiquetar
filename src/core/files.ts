@@ -102,9 +102,9 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
         if (pattern.mode === "literal") {
             const needle = expand(pattern.pattern, version);
             if (needle.length === 0) {
-                continue;
-            }
-            if (pattern.replace_all) {
+                matches = 0;
+                result = source;
+            } else if (pattern.replace_all) {
                 matches = source.split(needle).length - 1;
                 result = source.replaceAll(needle, () => replacement);
             } else {
@@ -120,6 +120,11 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
             });
         }
 
+        if (matches < pattern.min_matches) {
+            throw new Error(
+                `pattern for '${pattern.path}' matched ${matches} times (min ${pattern.min_matches})`,
+            );
+        }
         if (matches > pattern.max_matches) {
             throw new Error(
                 `pattern for '${pattern.path}' matched ${matches} times (max ${pattern.max_matches})`,

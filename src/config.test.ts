@@ -34,6 +34,15 @@ workflow:
 `);
 }
 
+function parseTagPrefix(tagPrefix: string) {
+    return parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: null }
+    policies: { sources: [pr], tag_prefix: ${tagPrefix} }
+`);
+}
+
 function parsePrTitle(body: string) {
     const indented = body
         .trim()
@@ -102,6 +111,219 @@ version_patterns:
       replacement: "{version}"
 `),
         ).toThrowError(/nested quantifiers are not allowed/);
+    });
+
+    it("accepts a quantified group with a safe optional outer quantifier", () => {
+        for (const pattern of ["(a+)?", "(a+){0,1}", "(a+){1}", "(a+){0,1}?"]) {
+            const config = parseFiles(`
+version_patterns:
+    - path: VERSION
+      mode: regexp
+      pattern: "${pattern}"
+      replacement: "{version}"
+`);
+            expect(config.workflow.files.version_patterns[0].pattern).toBe(pattern);
+        }
+    });
+
+    it("still rejects dangerous repeated quantified groups", () => {
+        for (const pattern of ["(a+)+", "(a+)*", "(a+){2,}", "(a+){2}"]) {
+            expect(() =>
+                parseFiles(`
+version_patterns:
+    - path: VERSION
+      mode: regexp
+      pattern: "${pattern}"
+      replacement: "{version}"
+`),
+            ).toThrowError(/nested quantifiers are not allowed/);
+        }
+    });
+
+    it("defaults min_matches to 1", () => {
+        const config = parseFiles(`
+version_patterns:
+    - path: VERSION
+      mode: literal
+      pattern: "1.0.0"
+`);
+        expect(config.workflow.files.version_patterns[0].min_matches).toBe(1);
+        expect(config.workflow.files.version_patterns[0].max_matches).toBe(1);
+    });
+
+    it("accepts min_matches 0 and values up to max_matches", () => {
+        const zero = parseFiles(`
+version_patterns:
+    - path: VERSION
+      mode: literal
+      pattern: "1.0.0"
+      min_matches: 0
+`);
+        expect(zero.workflow.files.version_patterns[0].min_matches).toBe(0);
+
+        const ranged = parseFiles(`
+version_patterns:
+    - path: VERSION
+      mode: literal
+      pattern: "1.0.0"
+      min_matches: 2
+      max_matches: 3
+`);
+        expect(ranged.workflow.files.version_patterns[0].min_matches).toBe(2);
+        expect(ranged.workflow.files.version_patterns[0].max_matches).toBe(3);
+    });
+
+    it("rejects min_matches greater than max_matches on path ['min_matches']", () => {
+        const source = `
+version_patterns:
+    - path: VERSION
+      mode: literal
+      pattern: "1.0.0"
+      min_matches: 2
+`;
+        expect(() => parseFiles(source)).toThrowError(
+            /min_matches \(2\) must not exceed max_matches \(1\)/,
+        );
+
+        let thrown: unknown;
+        try {
+            parseFiles(source);
+        } catch (error) {
+            thrown = error;
+        }
+        const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
+        expect(
+            issues?.some(
+                (issue) => issue.path.join(".") === "workflow.files.version_patterns.0.min_matches",
+            ),
+        ).toBe(true);
+    });
+
+    it("rejects min_matches outside 0..100 or non-integer", () => {
+        for (const value of ["-1", "101", "1.5"]) {
+            expect(() =>
+                parseFiles(`
+version_patterns:
+    - path: VERSION
+      mode: literal
+      pattern: "1.0.0"
+      min_matches: ${value}
+`),
+            ).toThrowError();
+        }
+    });
+
+    it("reports invalid regexp flags distinctly from an invalid regexp", () => {
+        const source = `
+version_patterns:
+    - path: package.json
+      mode: regexp
+      pattern: "a"
+      replacement: "{version}"
+      flags: "x"
+`;
+        expect(() => parseFiles(source)).toThrowError(
+            /invalid regexp flags 'x' in 'package\.json'/,
+        );
+
+        let thrown: unknown;
+        try {
+            parseFiles(source);
+        } catch (error) {
+            thrown = error;
+        }
+        const issues = (
+            thrown as { issues?: Array<{ path: (string | number)[]; message: string }> }
+        )?.issues;
+        expect(
+            issues?.some(
+                (issue) => issue.path.join(".") === "workflow.files.version_patterns.0.flags",
+            ),
+        ).toBe(true);
+        expect(issues?.map((issue) => issue.message)).not.toContain(
+            "invalid regexp in 'package.json'",
+        );
+    });
+
+    it("reports duplicate regexp flags as invalid flags", () => {
+        expect(() =>
+            parseFiles(`
+version_patterns:
+    - path: package.json
+      mode: regexp
+      pattern: "a"
+      replacement: "{version}"
+      flags: "ii"
+`),
+        ).toThrowError(/invalid regexp flags 'ii' in 'package\.json'/);
+    });
+
+    it("reports an uncompilable pattern as invalid regexp when flags are valid", () => {
+        const source = `
+version_patterns:
+    - path: package.json
+      mode: regexp
+      pattern: "("
+      replacement: "{version}"
+      flags: "i"
+`;
+        expect(() => parseFiles(source)).toThrowError(/invalid regexp in 'package\.json'/);
+
+        let thrown: unknown;
+        try {
+            parseFiles(source);
+        } catch (error) {
+            thrown = error;
+        }
+        const issues = (thrown as { issues?: Array<{ message: string }> })?.issues;
+        expect(issues?.some((issue) => issue.message.startsWith("invalid regexp flags"))).toBe(
+            false,
+        );
+    });
+
+    it("rejects non-empty flags in literal mode", () => {
+        const source = `
+version_patterns:
+    - path: VERSION
+      mode: literal
+      pattern: "1.0.0"
+      flags: "i"
+`;
+        expect(() => parseFiles(source)).toThrowError(/flags are only valid when mode is regexp/);
+
+        let thrown: unknown;
+        try {
+            parseFiles(source);
+        } catch (error) {
+            thrown = error;
+        }
+        const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
+        expect(
+            issues?.some(
+                (issue) => issue.path.join(".") === "workflow.files.version_patterns.0.flags",
+            ),
+        ).toBe(true);
+    });
+
+    it("accepts empty flags in literal mode and valid flags in regexp mode", () => {
+        const literal = parseFiles(`
+version_patterns:
+    - path: VERSION
+      mode: literal
+      pattern: "1.0.0"
+      flags: ""
+`);
+        expect(literal.workflow.files.version_patterns[0].flags).toBe("");
+
+        const regexp = parseFiles(`
+version_patterns:
+    - path: package.json
+      mode: regexp
+      pattern: "a"
+      replacement: "{version}"
+      flags: "im"
+`);
+        expect(regexp.workflow.files.version_patterns[0].flags).toBe("im");
     });
 });
 
@@ -228,6 +450,20 @@ describe("policies.sources", () => {
     });
 });
 
+describe("policies.tag_prefix", () => {
+    it("defaults to v when omitted", () => {
+        expect(parseSources("[pr]").workflow.policies.tag_prefix).toBe("v");
+    });
+
+    it("accepts a non-empty tag_prefix", () => {
+        expect(parseTagPrefix('"rel-"').workflow.policies.tag_prefix).toBe("rel-");
+    });
+
+    it("rejects an empty tag_prefix", () => {
+        expect(() => parseTagPrefix('""')).toThrowError();
+    });
+});
+
 describe("pr_title", () => {
     it("defaults to empty arrays when omitted", () => {
         expect(parseSources("[pr]").workflow.pr_title).toEqual({
@@ -295,6 +531,12 @@ patch: ["^fix"]
         expect(() => parsePrTitle('patch: ["(a+){2,}"]')).toThrowError(
             /nested quantifiers are not allowed/,
         );
+    });
+
+    it("accepts a quantified group with a safe optional outer quantifier", () => {
+        expect(parsePrTitle('patch: ["(a+)?"]').workflow.pr_title.patch).toEqual(["(a+)?"]);
+        expect(parsePrTitle('patch: ["(a+){0,1}"]').workflow.pr_title.patch).toEqual(["(a+){0,1}"]);
+        expect(parsePrTitle('patch: ["(a+){1}"]').workflow.pr_title.patch).toEqual(["(a+){1}"]);
     });
 });
 

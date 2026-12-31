@@ -5,6 +5,13 @@ import type { Change, Impact, Issue, PullRequest } from "./types.js";
 const IMPACT_ORDER: readonly Impact[] = ["patch", "minor", "major"];
 const ISSUE_FETCH_CONCURRENCY = 5;
 
+/**
+ * Only the first 500 characters of the PR title are matched against
+ * `pr_title` patterns (`title.slice(0, 500)`), bounding regex match cost on
+ * arbitrarily long titles; matches beyond that prefix are ignored.
+ */
+export const PR_TITLE_MATCH_LIMIT = 500;
+
 /** Default label an owner/maintainer may apply to bypass a version change. */
 export const DEFAULT_SKIP_LABEL = "skip-version";
 
@@ -64,7 +71,8 @@ interface SourceMatch {
  * or flattened labels collected from the issues closed by the PR).
  * `pr_title` matches the PR title case-insensitively against the configured
  * per-impact patterns; its evidence labels are the matched pattern strings
- * (deduped) and it never yields release formats.
+ * (deduped) and it never yields release formats. Only the first
+ * `PR_TITLE_MATCH_LIMIT` (500) characters of the title are tested.
  */
 function matchSource(
     source: Source,
@@ -77,9 +85,10 @@ function matchSource(
         const impacts: Impact[] = [];
         const labels: string[] = [];
         const conflicts: string[] = [];
+        const title = signals.pr.title.slice(0, PR_TITLE_MATCH_LIMIT);
         for (const impact of IMPACT_ORDER) {
             const matched = [...new Set(prTitle[impact] ?? [])].filter((pattern) =>
-                new RegExp(pattern, "i").test(signals.pr.title),
+                new RegExp(pattern, "i").test(title),
             );
             if (matched.length > 0) {
                 impacts.push(impact);
