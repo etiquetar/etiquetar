@@ -388,6 +388,62 @@ describe("applyRelease rollback with real files", () => {
         expect(adapter.createTag).not.toHaveBeenCalled();
         expect(adapter.createRelease).not.toHaveBeenCalled();
     });
+
+    it("restores pattern and managed files and deletes new files when commitFiles fails", async () => {
+        const pkgPath = join(dir, "package.json");
+        const pkgBefore = '{"version": "1.2.3"}\n';
+        writeFileSync(pkgPath, pkgBefore);
+        const changelogPath = join(dir, "CHANGELOG.md");
+        const changelogBefore = "# Changelog\n\nold entry\n";
+        writeFileSync(changelogPath, changelogBefore);
+        const tracePath = join(dir, "DECISION.md");
+        const notesPath = join(dir, "out", "RELEASE_NOTES.md");
+
+        const rollbackConfig: Config = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                files: {
+                    ...config.workflow.files,
+                    version_patterns: [
+                        {
+                            path: pkgPath,
+                            mode: "literal",
+                            pattern: "1.2.3",
+                            replacement: "{version}",
+                            replace_all: false,
+                            max_matches: 1,
+                            flags: "",
+                        },
+                    ],
+                    decision_trace_file: tracePath,
+                    release_notes_file: notesPath,
+                    changelog_file: changelogPath,
+                },
+            },
+        };
+        const adapter = mockAdapter();
+        adapter.commitFiles.mockRejectedValueOnce(new Error("commit failed"));
+        const deps: ApplyDeps = {
+            runDistCommands: vi.fn(),
+            packDist: vi.fn(() => "/tmp/opencode/dist-1.3.0-dist.tar.gz"),
+            applyVersionPatterns,
+            writeOutputs,
+        };
+
+        await expect(applyRelease(rollbackConfig, adapter, 42, {}, deps)).rejects.toThrow(
+            "commit failed",
+        );
+
+        expect(deps.runDistCommands).toHaveBeenCalledWith("npm run build");
+        expect(adapter.commitFiles).toHaveBeenCalledTimes(1);
+        expect(readFileSync(pkgPath, "utf8")).toBe(pkgBefore);
+        expect(readFileSync(changelogPath, "utf8")).toBe(changelogBefore);
+        expect(existsSync(tracePath)).toBe(false);
+        expect(existsSync(notesPath)).toBe(false);
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(adapter.createRelease).not.toHaveBeenCalled();
+    });
 });
 
 describe("checkPr with mocked adapter", () => {
