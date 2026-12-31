@@ -1,57 +1,62 @@
 name: "Etiquetar"
-description: "Label-based versioning, files, tag and release automation."
+description: "Label-based versioning, files, tag and release automation. Composite action built at runtime; requires Node 22 and a Linux runner."
 author: "etiquetar"
 branding:
     icon: "tag"
     color: "purple"
 
+# Boolean inputs (doctor, dry_run, pr_comment, skip_release) accept a trimmed,
+# case-insensitive "true"/"false"; any other non-empty value fails the run.
+# An empty (unset) value means unset: the action default applies, or — for
+# dry_run and pr_comment, which intentionally have no action default — the
+# value is inherited from workflow.publish in the YAML config.
 inputs:
     config:
-        description: "Path to the YAML configuration file (default: docs/etiquetar.yml)."
+        description: "Path to the YAML configuration file, relative to the consumer workspace (default: docs/etiquetar.yml)."
         required: false
         default: docs/etiquetar.yml
     doctor:
-        description: "Run read-only diagnostics and fail (without writing) when doctor reports error diagnostics; releaseInvariantBroken also blocks writes."
+        description: 'Run read-only diagnostics (always computed and printed, even when false); when "true", error diagnostics block all writes and fail the run. Warnings never fail.'
         required: false
         default: "false"
     pr:
-        description: "Pull request number (default: resolved from the GitHub event)."
+        description: "Pull request number override; must be a positive integer. Unset: resolved from the event payload, or the merged PR found for HEAD on push to main / workflow_dispatch."
         required: false
-    # dry_run and pr_comment intentionally have no default so that
-    # workflow.publish.dry_run / workflow.publish.pr_comment from the YAML
-    # config are inherited when the input is unset.
     dry_run:
-        description: "Compute the plan without writing files, building, tagging or releasing."
+        description: "Compute the plan without writing files, building dist, committing, tagging or releasing. Unset inherits workflow.publish.dry_run (default false)."
         required: false
     pr_comment:
-        description: "Override workflow.publish.pr_comment."
+        description: "Override workflow.publish.pr_comment on the PR check path; ignored on the release path. Unset inherits workflow.publish.pr_comment (default true)."
         required: false
     skip_release:
-        description: "Apply files, dist and tag, but leave the GitHub Release to the caller."
+        description: "Apply files and commit/tag when enabled, but skip the dist build/pack and the GitHub Release, leaving them to the caller."
         required: false
         default: "false"
     github_token:
-        description: "Token used by gh/git; defaults to github.token"
+        description: "Token passed as GH_TOKEN to the gh commands of the run step (default: github.token). Git pushes use the actions/checkout credentials, not this token."
         required: false
         default: ${{ github.token }}
 
 outputs:
     version:
-        description: "Planned version without tag prefix."
+        description: "Planned version without the tag prefix. Empty on the PR check path and on skip paths (doctor block, authorized skip-version, closed unmerged PR, dry-run with no decision)."
         value: ${{ steps.etiquetar.outputs.version }}
     tag:
-        description: "Planned git tag, including tag_prefix."
+        description: "Planned git tag, including tag_prefix. Empty on the PR check path and on skip paths (doctor block, authorized skip-version, closed unmerged PR, dry-run with no decision)."
         value: ${{ steps.etiquetar.outputs.tag }}
     change:
-        description: "Resolved change as JSON ({ bump } or { format })."
+        description: "Resolved change as JSON ({ bump } or { format }). Set whenever a plan is computed, including dry-run; empty on the PR check path and on skip paths."
         value: ${{ steps.etiquetar.outputs.change }}
     released:
-        description: "Whether a tag and release were created."
+        description: '"true" only when a tag and a GitHub Release were actually created; "false" when a plan was computed but no Release was created (dry-run, skip_release, or publish.create_release: false); empty on the PR check path and on skip paths.'
         value: ${{ steps.etiquetar.outputs.released }}
 
 runs:
     using: "composite"
     steps:
+        # Node 22 is provisioned here; the action is then built from source in
+        # the action directory (needs network for npm ci) and run from the
+        # consumer workspace. dist/ is generated at runtime, never committed.
         - uses: actions/setup-node@v6
           with:
               node-version: 22
