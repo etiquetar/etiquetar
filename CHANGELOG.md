@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.6.3](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.3)
+
+- docs: make skip-version an explicit owner/admin bypass contract (#64)
+
+- Release: [5.6.3](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.3)
+- Dist: dist-5.6.3-dist.tar.gz
+
 ## [5.6.2](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.2)
 
 - test: add CLI integration tests with a temporary bare git remote (#63)
