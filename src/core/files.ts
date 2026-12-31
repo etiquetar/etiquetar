@@ -190,8 +190,6 @@ function renderTemplate(template: string, values: Record<string, string | undefi
     for (const match of template.matchAll(/\{([a-z_]+)\}/g)) {
         const key = match[1];
         const start = match.index ?? 0;
-        const lineStart = template.lastIndexOf("\n", start - 1) + 1;
-        const prefix = template.slice(lineStart, start);
         parts.push(template.slice(cursor, start));
         const value = values[key] ?? "";
         if (value.includes("\n")) {

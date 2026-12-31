@@ -113,17 +113,10 @@ jobs:
                   fi
                   git checkout -B "$PR_BRANCH"
 
-                  git config user.name "github-actions[bot]"
-                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                  git add -u -- "${files[@]}"
-                  if git diff --cached --quiet; then
-                    echo "No tracked formatting changes to commit."
-                    exit 0
-                  fi
-                  git commit -m "style: apply automated formatting"
-
-                  # This push updates the same PR and triggers one more
-                  # synchronize run. The formatter is idempotent, so that run
-                  # finds no changes and stops without another commit.
-                  git push origin "HEAD:refs/heads/$PR_BRANCH"
+                  printf 'style: apply automated formatting\n' > .etiquetar-autocommit
+                  printf '%s\n' "${files[@]}" > .etiquetar-autocommit-paths
+                  node dist/cli.mjs autocommit --yes \
+                      --message-file .etiquetar-autocommit \
+                      --paths-file .etiquetar-autocommit-paths
+                  rm -f .etiquetar-autocommit-paths
                   echo "Formatting commit pushed to PR #$PR_NUMBER ($PR_BRANCH)."
