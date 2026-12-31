@@ -10,8 +10,18 @@ function input(name: string): string | undefined {
     return process.env[`INPUT_${name}`] || undefined;
 }
 
-function boolInput(name: string): boolean {
-    return input(name) === "true";
+function boolInput(name: string): boolean | undefined {
+    const value = input(name);
+    if (value === undefined) {
+        return undefined;
+    }
+    if (value === "true") {
+        return true;
+    }
+    if (value === "false") {
+        return false;
+    }
+    throw new Error(`invalid INPUT_${name} '${value}'; expected 'true' or 'false'`);
 }
 
 function output(name: string, value: string): void {
