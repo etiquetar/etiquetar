@@ -30,7 +30,7 @@ jobs:
             - uses: actions/checkout@v6
               with:
                   fetch-depth: 0
-            - uses: etiquetar/etiquetar@v4
+            - uses: etiquetar/etiquetar@v5
               with:
                   config: docs/etiquetar.yml
 ```
@@ -59,7 +59,7 @@ and is delegated to `@etiquetar/etiquetar-semver`.
 | ---------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `label`          | yes                | `major`/`minor`/`patch` impact label names (all three required, non-empty).                                                                                             |
 | `release`        | yes                | `release_at` is required (see below); `labels` (format → label name) defaults to `{}`.                                                                                  |
-| `policies`       | yes                | `sources` required (min 1); `tag_prefix` defaults to `"v"`; `skip_version_label` defaults to `"skip-version"`.                                                          |
+| `policies`       | yes                | `sources` required (min 1); `tag_prefix` defaults to `"v"` and must be non-empty; `skip_version_label` defaults to `"skip-version"`.                                    |
 | `pr_title`       | no (defaults `{}`) | `major`/`minor`/`patch` title-pattern lists, each default `[]`.                                                                                                         |
 | `files`          | no (defaults `{}`) | `version_patterns` default `[]`; managed outputs default `null`; `apply_changes` default `true`.                                                                        |
 | `dist`           | no (defaults `{}`) | `command` and `dir` default `null`.                                                                                                                                     |
@@ -88,11 +88,14 @@ or `[issues, issues_labels]`).
 
 - `pr_title` matches the case-insensitive regex patterns in
   `workflow.pr_title.major` / `minor` / `patch` (each list defaults to empty)
-  against the PR title. A title match yields only an impact; release formats
-  still come only from labels. The patterns are inert unless `pr_title` is
-  listed in `policies.sources`, but they are validated either way: each must
-  be 1–500 chars, a valid regexp, and free of nested quantifiers (a ReDoS
-  guard). In the decision trace, the evidence "labels" for a `pr_title`
+  against the PR title — only the first 500 characters of the title are
+  matched. A title match yields only an impact; release formats still come
+  only from labels. The patterns are inert unless `pr_title` is listed in
+  `policies.sources`, but they are validated either way: each must be
+  1–500 chars, a valid regexp, and free of nested quantifiers (a ReDoS
+  guard; an outer quantifier that repeats the group at most once — `?`,
+  `{0,1}` or `{1}`, e.g. `(\d+)?` — is allowed, though the guard remains a
+  heuristic). In the decision trace, the evidence "labels" for a `pr_title`
   decision are the matched pattern strings.
 - `pr_labels` reads the PR's labels.
 - `issues_labels` collects labels from the issues the PR _closes_ — only
@@ -166,10 +169,10 @@ No tag means `0.0.0`; a tag whose remainder is not a valid version fails with
 a wrapped error naming the tag. That is why the quick start uses
 `fetch-depth: 0` — the action does not fetch tags from the remote.
 
-`policies.tag_prefix` defaults to `"v"` and may be empty (the tag is then the
-bare version). Doctor reports an error for a prefix containing whitespace,
-glob characters (`*`, `?`, `[`), a backslash, `~`, `^`, `:`, `..`, `@{`, a
-leading `-` or `/`, or a trailing `/`.
+`policies.tag_prefix` defaults to `"v"` and must be non-empty (an empty
+value is rejected at parse time). Doctor reports an error for a prefix
+containing whitespace, glob characters (`*`, `?`, `[`), a backslash, `~`,
+`^`, `:`, `..`, `@{`, a leading `-` or `/`, or a trailing `/`.
 
 ## Files and managed outputs
 
@@ -177,20 +180,23 @@ leading `-` or `/`, or a trailing `/`.
 
 Each pattern edits one text file. Fields:
 
-| Field         | Required      | Default                  | Notes                                                                                                                                 |
-| ------------- | ------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`        | yes           | —                        | Workspace file to edit (non-empty). Must not overlap a managed output.                                                                |
-| `mode`        | yes           | —                        | `literal` or `regexp`.                                                                                                                |
-| `pattern`     | yes           | —                        | 1–500 chars; nested quantifiers are rejected.                                                                                         |
-| `replacement` | `regexp` only | `literal`: `"{version}"` | Required for `regexp`; optional for `literal`.                                                                                        |
-| `replace_all` | no            | `false`                  | Replace every match instead of the first.                                                                                             |
-| `max_matches` | no            | `1`                      | Integer 1–100; more matches than this fail the run.                                                                                   |
-| `flags`       | no            | `""`                     | `regexp` only: subset of `gimsuy`, deduplicated; `g` is stripped and re-added only when `replace_all` is true. Ignored for `literal`. |
+| Field         | Required      | Default                  | Notes                                                                                                                                                                                                                                                   |
+| ------------- | ------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`        | yes           | —                        | Workspace file to edit (non-empty). Must not overlap a managed output.                                                                                                                                                                                  |
+| `mode`        | yes           | —                        | `literal` or `regexp`.                                                                                                                                                                                                                                  |
+| `pattern`     | yes           | —                        | 1–500 chars; nested quantifiers are rejected (a safe outer quantifier repeating at most once, e.g. `(\d+)?`, is allowed; the guard is heuristic).                                                                                                       |
+| `replacement` | `regexp` only | `literal`: `"{version}"` | Required for `regexp`; optional for `literal`.                                                                                                                                                                                                          |
+| `replace_all` | no            | `false`                  | Replace every match instead of the first.                                                                                                                                                                                                               |
+| `min_matches` | no            | `1`                      | Integer 0–100; fewer matches than this fail the run. Must be ≤ `max_matches`.                                                                                                                                                                           |
+| `max_matches` | no            | `1`                      | Integer 1–100; more matches than this fail the run.                                                                                                                                                                                                     |
+| `flags`       | no            | `""`                     | `regexp` only (non-empty with `literal` is a parse error): subset of `gimsuy` with no repeats — invalid/duplicated flags fail at parse with `invalid regexp flags '<flags>' in '<path>'`; `g` is stripped and re-added only when `replace_all` is true. |
 
 `{version}` expands to the planned version: literally in `replacement` (and
-in literal patterns), but regex-escaped inside a `regexp` pattern. Zero
-matches are a silent no-op. A missing file is only a doctor _warning_, but
-the apply step then fails reading it.
+in literal patterns), but regex-escaped inside a `regexp` pattern. Fewer
+matches than `min_matches` (default `1`) fail the run — so zero matches now
+fail unless `min_matches: 0` — and `min_matches` must be ≤ `max_matches`
+(rejected at parse time otherwise). A missing file is only a doctor
+_warning_, but the apply step then fails reading it.
 
 ### Managed outputs
 
@@ -307,17 +313,20 @@ commands follow the release-path rule and always block on errors.
 
 ## GitHub Action
 
-`uses: etiquetar/etiquetar@v4` references a git ref (the moving major tag),
+`uses: etiquetar/etiquetar@v5` references a git ref (the moving major tag),
 not the npm package. The composite action builds itself at runtime on every
-run: `actions/setup-node@v6` provisions Node 22, then
-`npm ci && npm run build` runs in the action directory (this needs network
-access; `dist/` is not committed), and the built entrypoint runs from your
-workspace. It therefore requires a Linux runner (`bash`, `/bin/sh`, `tar`;
-`gh` and `git` are preinstalled on GitHub runners). Maintainers: the moving
-`v4` tag is _not_ moved by this repo's `publish.yml` (which only creates the
-`v<version>` release, gated on a `test` job that runs check/typecheck/test/
-build and hands `dist/` to the publish job as an artifact) — point it at the
-latest release commit manually. See
+run: `actions/setup-node@v6` provisions Node 22 with the npm cache
+configured for the runtime build (`cache: npm`, keyed on the action's
+`package-lock.json`), then `npm ci && npm run build` runs in the action
+directory (this needs network access; `dist/` is not committed), and the
+built entrypoint runs from your workspace. It therefore requires a Linux
+runner (`bash`, `/bin/sh`, `tar`; `gh` and `git` are preinstalled on GitHub
+runners). Maintainers: the moving `v5` tag is _not_ moved by this repo's
+`publish.yml` (which only creates the `v<version>` release, gated on a
+`test` job that runs check/typecheck/test/build and hands `dist/` to the
+publish job as an artifact) — point it at the latest release commit
+manually; previous major tags (`v4`, `v3`) stay frozen at their last
+release for existing consumers. See
 [`docs/workflows.md`](docs/workflows.md).
 
 You do not need to configure a git identity: the action supplies a fallback
@@ -396,7 +405,10 @@ still fail. The checklist never contains version numbers.
 Action inputs have three default layers: defaults set on the action input
 win; `dry_run` and `pr_comment` intentionally have no action default and
 inherit `workflow.publish.dry_run` / `workflow.publish.pr_comment` from the
-YAML config (schema defaults `false` / `true`) when unset.
+YAML config (schema defaults `false` / `true`) when unset. `github_token`
+likewise has no action default: the run step sets `GH_TOKEN` to
+`inputs.github_token || github.token`, so an unset token falls back to the
+workflow's `github.token`.
 
 Boolean inputs (`doctor`, `dry_run`, `pr_comment`, `skip_release`) accept a
 trimmed, case-insensitive `"true"`/`"false"`; any other non-empty value
@@ -410,7 +422,7 @@ fails the run. An empty value counts as unset.
 | `dry_run`      | no       | unset in the action; inherits `workflow.publish.dry_run` (default `false`)   | Compute the plan without writing files, building, committing, tagging or releasing. A missing decision in dry-run yields no plan instead of failing.                                                                                                                       |
 | `pr_comment`   | no       | unset in the action; inherits `workflow.publish.pr_comment` (default `true`) | Override `workflow.publish.pr_comment` for the PR check path; ignored on the release path.                                                                                                                                                                                 |
 | `skip_release` | no       | action default `"false"`                                                     | Apply files and commit/tag when enabled, but skip dist and the GitHub Release, leaving them to the caller.                                                                                                                                                                 |
-| `github_token` | no       | action default `${{ github.token }}`                                         | Token used as `GH_TOKEN` by the `gh` commands of the run step only. Git pushes (bump commit, tag) use the `actions/checkout` credentials instead.                                                                                                                          |
+| `github_token` | no       | unset in the action; falls back to `github.token`                            | Token used as `GH_TOKEN` (the input when set, otherwise `github.token`) by the `gh` commands of the run step only. Git pushes (bump commit, tag) use the `actions/checkout` credentials instead.                                                                           |
 
 Pushes made with the default `GITHUB_TOKEN` do not trigger other workflows.
 If downstream workflows must run on the bump commit/tag, pass a PAT both as
@@ -421,7 +433,7 @@ If downstream workflows must run on the bump commit/tag, pass a PAT both as
   with:
       fetch-depth: 0
       token: ${{ secrets.PAT }}
-- uses: etiquetar/etiquetar@v4
+- uses: etiquetar/etiquetar@v5
   with:
       config: docs/etiquetar.yml
       github_token: ${{ secrets.PAT }}
@@ -478,19 +490,22 @@ token flags; those are action inputs only.
 ```sh
 npx @etiquetar/etiquetar doctor [--config <path>]
 npx @etiquetar/etiquetar plan  --pr <number> [--config <path>]
-npx @etiquetar/etiquetar apply --pr <number> [--config <path>]
+npx @etiquetar/etiquetar apply --pr <number> --yes [--config <path>]
 ```
 
-| Command  | Behavior                                                                                                        |
-| -------- | --------------------------------------------------------------------------------------------------------------- |
-| `doctor` | Print diagnostics; exit `1` on errors. `--pr` is exempt (accepted but unused) despite the usage string.         |
-| `plan`   | Forces `doctor: true` and `dry_run: true`: prints diagnostics and the plan JSON, writes nothing.                |
-| `apply`  | Forces `doctor: true` and `dry_run: false` (overriding `workflow.publish.dry_run`): runs the full release flow. |
+| Command  | Behavior                                                                                                                                                       |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doctor` | Print diagnostics; exit `1` on errors. `--pr` is exempt (accepted but unused) despite the usage string. `--yes` is rejected here (apply-only).                 |
+| `plan`   | Forces `doctor: true` and `dry_run: true`: prints diagnostics and the plan JSON, writes nothing. As a dry-run it works on an open (unmerged) PR.               |
+| `apply`  | Forces `doctor: true` and `dry_run: false` (overriding `workflow.publish.dry_run`): runs the full release flow for a merged PR. Requires `--yes` confirmation. |
 
 `--config` defaults to `docs/etiquetar.yml` relative to the working
-directory. Unknown arguments, duplicate `--config`/`--pr` flags, and missing
-flag values all fail with an error. `plan`/`apply` require a positive
-integer `--pr`.
+directory. Unknown arguments, duplicate `--config`/`--pr`/`--yes` flags,
+and missing flag values all fail with an error; a flag value starting with
+`--` is rejected as a missing value (so `--pr --yes` fails rather than
+treating `--yes` as the PR number). `--yes` is allowed only for `apply`,
+and `apply` without `--yes` fails before running anything — use `plan` to
+preview instead. `plan`/`apply` require a positive integer `--pr`.
 
 ## Library
 
