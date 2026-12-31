@@ -194,8 +194,7 @@ version_patterns:
         const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
         expect(
             issues?.some(
-                (issue) =>
-                    issue.path.join(".") === "workflow.files.version_patterns.0.min_matches",
+                (issue) => issue.path.join(".") === "workflow.files.version_patterns.0.min_matches",
             ),
         ).toBe(true);
     });
@@ -290,9 +289,7 @@ version_patterns:
       pattern: "1.0.0"
       flags: "i"
 `;
-        expect(() => parseFiles(source)).toThrowError(
-            /flags are only valid when mode is regexp/,
-        );
+        expect(() => parseFiles(source)).toThrowError(/flags are only valid when mode is regexp/);
 
         let thrown: unknown;
         try {
@@ -538,9 +535,7 @@ patch: ["^fix"]
 
     it("accepts a quantified group with a safe optional outer quantifier", () => {
         expect(parsePrTitle('patch: ["(a+)?"]').workflow.pr_title.patch).toEqual(["(a+)?"]);
-        expect(parsePrTitle('patch: ["(a+){0,1}"]').workflow.pr_title.patch).toEqual([
-            "(a+){0,1}",
-        ]);
+        expect(parsePrTitle('patch: ["(a+){0,1}"]').workflow.pr_title.patch).toEqual(["(a+){0,1}"]);
         expect(parsePrTitle('patch: ["(a+){1}"]').workflow.pr_title.patch).toEqual(["(a+){1}"]);
     });
 });

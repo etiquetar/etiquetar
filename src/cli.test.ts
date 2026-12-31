@@ -39,9 +39,7 @@ describe("parseArgs", () => {
         expect(() => parseArgs(["plan", "--pr", "7", "--yes"])).toThrow(
             "--yes is only allowed for 'apply'",
         );
-        expect(() => parseArgs(["doctor", "--yes"])).toThrow(
-            "--yes is only allowed for 'apply'",
-        );
+        expect(() => parseArgs(["doctor", "--yes"])).toThrow("--yes is only allowed for 'apply'");
     });
 
     it("requires a positive --pr for plan and apply", () => {
