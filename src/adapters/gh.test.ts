@@ -87,9 +87,9 @@ describe("createGhAdapter", () => {
         ]);
         const labels = jsonLines("feature", "skip-version");
         ghRespond((args) => {
-            if (args.includes("/timeline")) return timeline;
-            if (args.includes("/labels")) return labels;
-            if (args.includes("/collaborators/")) return '"admin"';
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return labels;
+            if (args.some((arg) => arg.includes("/collaborators/"))) return '"admin"';
             return "";
         });
 
@@ -113,8 +113,8 @@ describe("createGhAdapter", () => {
             { event: "labeled", label: { name: "skip-version" }, actor: { login: "valid-user" } },
         ]);
         ghRespond((args) => {
-            if (args.includes("/timeline")) return timeline;
-            if (args.includes("/labels")) return '"skip-version"';
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
             return '"maintain"';
         });
 
@@ -136,7 +136,9 @@ describe("createGhAdapter", () => {
             { id: 2, body: "<!-- etiquetar --> old" },
             { id: 3, body: "another" },
         );
-        ghRespond((args) => (args.includes("issues/42/comments") ? comments : ""));
+        ghRespond((args) =>
+            args.some((arg) => arg.includes("issues/42/comments")) ? comments : "",
+        );
 
         await createGhAdapter().postPrComment(42, "<!-- etiquetar -->", "new body");
         const calls = ghCalls();
@@ -160,7 +162,9 @@ describe("createGhAdapter", () => {
 
     it("creates a comment when no marker comment exists", async () => {
         const comments = jsonLines({ id: 1, body: "unrelated" }, { id: 2, body: "other" });
-        ghRespond((args) => (args.includes("issues/42/comments") ? comments : ""));
+        ghRespond((args) =>
+            args.some((arg) => arg.includes("issues/42/comments")) ? comments : "",
+        );
 
         await createGhAdapter().postPrComment(42, "<!-- etiquetar -->", "new body");
         const calls = ghCalls();
