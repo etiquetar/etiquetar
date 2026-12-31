@@ -405,6 +405,95 @@ describe("createGhAdapter", () => {
                 ],
             ]);
         });
+
+        it("rolls back the local commit and unstages paths when push fails", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts\nsrc/b.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "Bot";
+                if (args[0] === "push") throw new Error("push denied");
+                return "";
+            });
+
+            await expect(
+                createGhAdapter().commitFiles(["src/a.ts", "src/b.ts"], "chore: update"),
+            ).rejects.toThrow(/push denied/);
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts", "src/b.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts", "src/b.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                ["commit", "-m", "chore: update", "--", "src/a.ts", "src/b.ts"],
+                ["push", "origin", "HEAD"],
+                ["reset", "--soft", "HEAD~1"],
+                ["restore", "--staged", "--", "src/a.ts", "src/b.ts"],
+            ]);
+        });
+
+        it("still rejects with the push error when rollback cleanup fails", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "Bot";
+                if (args[0] === "push") throw new Error("push denied");
+                if (args[0] === "reset") throw new Error("reset failed");
+                if (args[0] === "restore") throw new Error("restore failed");
+                return "";
+            });
+
+            await expect(
+                createGhAdapter().commitFiles(["src/a.ts"], "chore: update"),
+            ).rejects.toThrow(/push denied/);
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                ["commit", "-m", "chore: update", "--", "src/a.ts"],
+                ["push", "origin", "HEAD"],
+                ["reset", "--soft", "HEAD~1"],
+                ["restore", "--staged", "--", "src/a.ts"],
+            ]);
+        });
+
+        it("does not roll back when add fails", async () => {
+            gitRespond((args) => {
+                if (args[0] === "add") throw new Error("add failed");
+                return "";
+            });
+
+            await expect(
+                createGhAdapter().commitFiles(["src/a.ts"], "chore: update"),
+            ).rejects.toThrow(/add failed/);
+
+            expect(gitCalls()).toEqual([["add", "--", "src/a.ts"]]);
+        });
+
+        it("does not roll back when commit fails", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "Bot";
+                if (args.includes("commit")) throw new Error("commit failed");
+                return "";
+            });
+
+            await expect(
+                createGhAdapter().commitFiles(["src/a.ts"], "chore: update"),
+            ).rejects.toThrow(/commit failed/);
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                ["commit", "-m", "chore: update", "--", "src/a.ts"],
+            ]);
+            expect(gitCalls().some((args) => args[0] === "reset")).toBe(false);
+            expect(gitCalls().some((args) => args[0] === "restore")).toBe(false);
+        });
     });
 
     describe("createTag", () => {
