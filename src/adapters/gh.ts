@@ -89,7 +89,7 @@ export function createGhAdapter(): PlatformAdapter {
                 "view",
                 String(number),
                 "--json",
-                "number,title,labels,body,state",
+                "number,title,labels,body,state,mergeCommit",
             ]);
             const data = JSON.parse(json) as {
                 number: number;
@@ -97,6 +97,7 @@ export function createGhAdapter(): PlatformAdapter {
                 labels: Array<{ name: string }>;
                 body: string;
                 state: string;
+                mergeCommit?: { oid: string } | null;
             };
             const body = data.body ?? "";
             return {
@@ -105,6 +106,7 @@ export function createGhAdapter(): PlatformAdapter {
                 labels: data.labels.map((label) => label.name),
                 body,
                 merged: data.state === "MERGED",
+                mergeSha: data.mergeCommit?.oid,
                 closesIssues: closingIssueNumbers(body),
             };
         },
@@ -144,6 +146,15 @@ export function createGhAdapter(): PlatformAdapter {
 
         async getHeadSha(): Promise<string> {
             return git(["rev-parse", "HEAD"]);
+        },
+
+        async isAncestor(ancestor: string, descendant: string): Promise<boolean> {
+            try {
+                await git(["merge-base", "--is-ancestor", ancestor, descendant]);
+                return true;
+            } catch {
+                return false;
+            }
         },
 
         async isSkipAuthorized(number: number, label: string): Promise<boolean> {
