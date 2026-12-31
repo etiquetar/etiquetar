@@ -75,7 +75,7 @@ jobs:
               run: npm ci
 
             - name: Build etiquetar CLI
-              run: npm run build
+              run: npm run build:cli
 
             - name: Release with etiquetar
               env:
@@ -90,14 +90,14 @@ jobs:
                     echo "No merged pull request for $COMMIT; etiquetar release skipped."
                     exit 0
                   fi
-                  node dist/cli.mjs apply --pr "$pr" --config .github/etiquetar.yml --yes
+                  node .etiquetar-cli/cli.mjs apply --pr "$pr" --config .github/etiquetar.yml --yes
 
             - name: Build package
               run: npm run build
 
             - name: Determine dist-tag
               id: dist-tag
-              run: echo "tag=$(node dist/cli.mjs dist-tag)" >> "$GITHUB_OUTPUT"
+              run: echo "tag=$(node .etiquetar-cli/cli.mjs dist-tag)" >> "$GITHUB_OUTPUT"
 
             - name: Check npm for the exact version
               id: npm-version

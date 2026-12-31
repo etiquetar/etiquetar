@@ -27,6 +27,7 @@
     ],
     "scripts": {
         "build": "tsdown src/index.ts src/action.ts src/cli.ts --format esm --dts --out-dir dist",
+        "build:cli": "tsdown src/index.ts src/action.ts src/cli.ts --format esm --dts --out-dir .etiquetar-cli",
         "typecheck": "tsc --noEmit",
         "test": "vitest run",
         "format": "biome format --write .",
