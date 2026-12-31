@@ -7,6 +7,7 @@ import type { Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js"
 
 const execFileAsync = promisify(execFile);
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const VERSION_SUFFIX = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 /** Parse newline-delimited JSON output from `gh api --paginate --jq`. */
 export function parseJsonLines(output: string): unknown[] {
@@ -128,10 +129,12 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async getLatestTag(prefix: string): Promise<Tag | undefined> {
-            const tags = (await git(["tag", "--list", `${prefix}*`, "--sort=-v:refname"])).split(
-                "\n",
+            const tags = (await git(["tag", "--list", "--sort=-v:refname"]))
+                .split("\n")
+                .filter(Boolean);
+            const name = tags.find(
+                (tag) => tag.startsWith(prefix) && VERSION_SUFFIX.test(tag.slice(prefix.length)),
             );
-            const name = tags.find(Boolean);
             if (!name) {
                 return undefined;
             }

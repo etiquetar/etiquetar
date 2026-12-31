@@ -386,6 +386,78 @@ describe("createGhAdapter", () => {
         });
     });
 
+    describe("getLatestTag", () => {
+        it("lists all tags and picks the first with a version suffix for the prefix", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "nightly\nv2\nv1.10.0\nv1.2.3\nrelease-9.9.9";
+                if (args[0] === "rev-list") return "abc123";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toEqual({
+                name: "v1.10.0",
+                sha: "abc123",
+            });
+            expect(gitCalls()).toEqual([
+                ["tag", "--list", "--sort=-v:refname"],
+                ["rev-list", "-n", "1", "v1.10.0"],
+            ]);
+        });
+
+        it("accepts prerelease and build suffixes", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v1.3.0-rc.1+build.5\nv1.2.3";
+                if (args[0] === "rev-list") return "def456";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toEqual({
+                name: "v1.3.0-rc.1+build.5",
+                sha: "def456",
+            });
+        });
+
+        it("ignores tags whose suffix is not valid semver", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v01.2.3\nv1.2\nv1.2.3.4\nv1.2.3-\nvx.y.z";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toBeUndefined();
+            expect(gitCalls()).toEqual([["tag", "--list", "--sort=-v:refname"]]);
+        });
+
+        it("requires the remainder after the prefix to be the version", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v1.2.3";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("rel-")).resolves.toBeUndefined();
+            expect(gitCalls()).toEqual([["tag", "--list", "--sort=-v:refname"]]);
+        });
+
+        it("matches bare version tags with an empty prefix", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v9.9.9\n2.0.0\n1.2.3";
+                if (args[0] === "rev-list") return "abc123";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("")).resolves.toEqual({
+                name: "2.0.0",
+                sha: "abc123",
+            });
+        });
+
+        it("returns undefined when there are no tags", async () => {
+            gitRespond(() => "");
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toBeUndefined();
+            expect(gitCalls()).toEqual([["tag", "--list", "--sort=-v:refname"]]);
+        });
+    });
+
     describe("commitFiles", () => {
         it("commits with the configured git identity", async () => {
             gitRespond((args) => {
