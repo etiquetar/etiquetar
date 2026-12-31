@@ -12,8 +12,12 @@ function expand(template: string, version: string): string {
     return template.replaceAll("{version}", version);
 }
 
+function escapeRegExp(value: string): string {
+    return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function expandRegexp(template: string, version: string): string {
-    return expand(template, version.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return expand(template, escapeRegExp(version));
 }
 
 /** Paths owned by writeOutputs, which version_patterns must not touch. */
@@ -135,14 +139,20 @@ function readChangelog(path: string): string {
 
 /** Insert a version entry once, right after the `# Changelog` heading if present. */
 function prependChangelogEntry(previous: string, version: string, notes: string): string {
-    const entry = `## ${version}\n\n${notes}\n`;
-    if (previous.includes(`## ${version}\n`)) {
+    const bom = previous.startsWith("\uFEFF") ? "\uFEFF" : "";
+    const body = bom ? previous.slice(bom.length) : previous;
+    const eol = body.includes("\r\n") ? "\r\n" : "\n";
+    const existing = new RegExp(`^## ${escapeRegExp(version)}(?:\\r?\\n|$)`, "m");
+    if (existing.test(body)) {
         return previous;
     }
-    const heading = /^# Changelog\s*\n/;
-    return heading.test(previous)
-        ? previous.replace(heading, (match) => `${match}\n${entry}\n`)
-        : `${entry}\n${previous}`;
+    const normalizedNotes = notes.replace(/\r\n|\r/g, "\n").split("\n").join(eol);
+    const entry = `## ${version}${eol}${eol}${normalizedNotes}${eol}`;
+    const heading = /^# Changelog[ \t]*(?:\r\n|\n)/;
+    if (heading.test(body)) {
+        return bom + body.replace(heading, (match) => `${match}${eol}${entry}${eol}`);
+    }
+    return `${bom}${entry}${eol}${body}`;
 }
 
 /** Write optional trace, notes and changelog files; return their paths. */
