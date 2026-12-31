@@ -112,7 +112,9 @@ jobs:
                     exit 0
                   fi
                   git checkout -B "$PR_BRANCH"
+                  git stash push -m "etiquetar formatting" -- "${files[@]}"
                   git pull --rebase origin "$PR_BRANCH"
+                  git stash pop
 
                   printf 'style: apply automated formatting\n' > .etiquetar-autocommit
                   printf '%s\n' "${files[@]}" > .etiquetar-autocommit-paths
