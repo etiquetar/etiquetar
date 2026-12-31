@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createGhAdapter } from "./adapters/gh.js";
 import { loadConfig } from "./config.js";
 import { applyRelease, checkPr, formatPlan } from "./core/apply.js";
 import { type Diagnostic, doctor } from "./core/doctor.js";
+import { autocommit, DEFAULT_MESSAGE_FILE } from "./functions/autocommit.js";
+import { distTag } from "./functions/distTag.js";
 
-export type Command = "doctor" | "check" | "plan" | "apply";
+export type Command = "doctor" | "check" | "plan" | "apply" | "autocommit" | "dist-tag";
 
 export interface CliArgs {
     command: Command;
@@ -15,13 +17,24 @@ export interface CliArgs {
     pr: number;
     yes: boolean;
     comment: boolean;
+    messageFile: string;
+    pathsFile?: string;
+    paths: string[];
+    version?: string;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
     const [command, ...rest] = argv;
-    if (command !== "doctor" && command !== "check" && command !== "plan" && command !== "apply") {
+    if (
+        command !== "doctor" &&
+        command !== "check" &&
+        command !== "plan" &&
+        command !== "apply" &&
+        command !== "autocommit" &&
+        command !== "dist-tag"
+    ) {
         throw new Error(
-            "usage: etiquetar <doctor|check|plan|apply> --pr <number> [--config <path>] [--yes] [--comment]",
+            "usage: etiquetar <doctor|check|plan|apply|autocommit|dist-tag> [--pr <number>] [--config <path>] [--yes] [--comment]",
         );
     }
     let configPath = "docs/etiquetar.yml";
@@ -32,6 +45,13 @@ export function parseArgs(argv: string[]): CliArgs {
     let hasYes = false;
     let comment = false;
     let hasComment = false;
+    let messageFile = DEFAULT_MESSAGE_FILE;
+    let hasMessageFile = false;
+    let pathsFile: string | undefined;
+    let hasPathsFile = false;
+    const paths: string[] = [];
+    let version: string | undefined;
+    let positional = false;
     for (let i = 0; i < rest.length; i++) {
         const flag = rest[i];
         if (flag === "--yes" || flag === "--comment") {
@@ -48,30 +68,54 @@ export function parseArgs(argv: string[]): CliArgs {
             }
             continue;
         }
-        if (flag !== "--config" && flag !== "--pr") {
-            throw new Error(`unexpected argument '${flag}'`);
+        if (flag === "--") {
+            positional = true;
+            continue;
         }
-        const value = rest[i + 1];
-        if (value === undefined || value.startsWith("--")) {
-            throw new Error(`missing value for '${flag}'`);
-        }
-        if (flag === "--config") {
-            if (hasConfig) {
-                throw new Error("duplicate '--config' argument");
+        if (!positional && flag.startsWith("--")) {
+            if (
+                flag !== "--config" &&
+                flag !== "--pr" &&
+                flag !== "--message-file" &&
+                flag !== "--paths-file" &&
+                flag !== "--paths"
+            ) {
+                throw new Error(`unexpected argument '${flag}'`);
             }
-            hasConfig = true;
-            configPath = value;
-        } else {
-            if (hasPr) {
-                throw new Error("duplicate '--pr' argument");
+            const value = rest[i + 1];
+            if (value === undefined || value.startsWith("--")) {
+                throw new Error(`missing value for '${flag}'`);
             }
-            hasPr = true;
-            pr = Number(value);
+            i++;
+            if (flag === "--config") {
+                if (hasConfig) throw new Error("duplicate '--config' argument");
+                hasConfig = true;
+                configPath = value;
+            } else if (flag === "--pr") {
+                if (hasPr) throw new Error("duplicate '--pr' argument");
+                hasPr = true;
+                pr = Number(value);
+            } else if (flag === "--message-file") {
+                if (hasMessageFile) throw new Error("duplicate '--message-file' argument");
+                hasMessageFile = true;
+                messageFile = value;
+            } else if (flag === "--paths-file") {
+                if (hasPathsFile) throw new Error("duplicate '--paths-file' argument");
+                hasPathsFile = true;
+                pathsFile = value;
+            } else {
+                paths.push(value);
+            }
+            continue;
         }
-        i++;
+        if (command === "dist-tag" && version === undefined) {
+            version = flag;
+            continue;
+        }
+        paths.push(flag);
     }
-    if (yes && command !== "apply") {
-        throw new Error("--yes is only allowed for 'apply'");
+    if (yes && command !== "apply" && command !== "autocommit") {
+        throw new Error("--yes is only allowed for 'apply' and 'autocommit'");
     }
     if (comment && command !== "check") {
         throw new Error("--comment is only allowed for 'check'");
@@ -81,10 +125,15 @@ export function parseArgs(argv: string[]): CliArgs {
             "apply requires --yes: apply performs commits/tags/releases; pass --yes to confirm or use plan",
         );
     }
-    if (command !== "doctor" && (!Number.isSafeInteger(pr) || pr <= 0)) {
+    if (command === "autocommit" && !yes) {
+        throw new Error(
+            "autocommit requires --yes: autocommit pushes a commit; pass --yes to confirm",
+        );
+    }
+    if (["check", "plan", "apply"].includes(command) && (!Number.isSafeInteger(pr) || pr <= 0)) {
         throw new Error("--pr <number> is required");
     }
-    return { command, configPath, pr, yes, comment };
+    return { command, configPath, pr, yes, comment, messageFile, pathsFile, paths, version };
 }
 
 function printDiagnostics(diagnostics: Diagnostic[]): void {
@@ -94,9 +143,26 @@ function printDiagnostics(diagnostics: Diagnostic[]): void {
 }
 
 export async function run(argv: string[] = process.argv.slice(2)): Promise<void> {
-    const { command, configPath, pr, comment } = parseArgs(argv);
-    const config = loadConfig(configPath);
+    const { command, configPath, pr, comment, messageFile, pathsFile, paths, version } =
+        parseArgs(argv);
 
+    if (command === "dist-tag") {
+        process.stdout.write(`${distTag(version ?? readPackageVersion())}\n`);
+        return;
+    }
+    if (command === "autocommit") {
+        const result = await autocommit({
+            messageFile,
+            pathsFile,
+            paths: paths.length > 0 ? paths : undefined,
+        });
+        process.stdout.write(
+            result.committed ? `committed: ${result.message}\n` : "nothing to commit\n",
+        );
+        return;
+    }
+
+    const config = loadConfig(configPath);
     if (command === "doctor") {
         const diagnostics = doctor(config);
         printDiagnostics(diagnostics);
@@ -127,6 +193,14 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<void>
     if (result.diagnostics.some((d) => d.level === "error")) {
         process.exitCode = 1;
     }
+}
+
+function readPackageVersion(): string {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version?: string };
+    if (typeof pkg.version !== "string") {
+        throw new Error("package.json has no version");
+    }
+    return pkg.version;
 }
 
 // Run only when invoked as the CLI entrypoint, so tests can import parseArgs/run.

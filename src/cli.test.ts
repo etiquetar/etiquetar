@@ -9,6 +9,10 @@ describe("parseArgs", () => {
             pr: 0,
             yes: false,
             comment: false,
+            messageFile: ".etiquetar-autocommit",
+            pathsFile: undefined,
+            paths: [],
+            version: undefined,
         });
     });
 
@@ -19,6 +23,10 @@ describe("parseArgs", () => {
             pr: 7,
             yes: false,
             comment: false,
+            messageFile: ".etiquetar-autocommit",
+            pathsFile: undefined,
+            paths: [],
+            version: undefined,
         });
     });
 
@@ -29,6 +37,10 @@ describe("parseArgs", () => {
             pr: 7,
             yes: true,
             comment: false,
+            messageFile: ".etiquetar-autocommit",
+            pathsFile: undefined,
+            paths: [],
+            version: undefined,
         });
     });
 
@@ -52,6 +64,10 @@ describe("parseArgs", () => {
             pr: 9,
             yes: false,
             comment: true,
+            messageFile: ".etiquetar-autocommit",
+            pathsFile: undefined,
+            paths: [],
+            version: undefined,
         });
         expect(parseArgs(["check", "--pr", "9"]).comment).toBe(false);
     });
@@ -95,5 +111,31 @@ describe("parseArgs", () => {
     it("rejects unknown commands and arguments", () => {
         expect(() => parseArgs(["bogus"])).toThrow("usage: etiquetar");
         expect(() => parseArgs(["doctor", "--bogus"])).toThrow("unexpected argument '--bogus'");
+    });
+});
+
+describe("autocommit and dist-tag", () => {
+    it("parses autocommit with --yes and optional files", () => {
+        expect(
+            parseArgs([
+                "autocommit",
+                "--yes",
+                "--message-file",
+                "msg.txt",
+                "--paths-file",
+                "paths.txt",
+            ]),
+        ).toMatchObject({
+            command: "autocommit",
+            yes: true,
+            messageFile: "msg.txt",
+            pathsFile: "paths.txt",
+        });
+        expect(() => parseArgs(["autocommit"])).toThrow("autocommit requires --yes");
+    });
+
+    it("parses dist-tag with an optional version", () => {
+        expect(parseArgs(["dist-tag"]).version).toBeUndefined();
+        expect(parseArgs(["dist-tag", "1.2.3-rc.1"]).version).toBe("1.2.3-rc.1");
     });
 });

@@ -28,3 +28,11 @@ export type {
     PullRequest,
     Tag,
 } from "./core/types.js";
+export {
+    type AutocommitOptions,
+    type AutocommitResult,
+    autocommit,
+    DEFAULT_MESSAGE_FILE,
+} from "./functions/autocommit.js";
+export { type CommitFilesOptions, commitFiles } from "./functions/commitFiles.js";
+export { distTag } from "./functions/distTag.js";
