@@ -154,18 +154,25 @@ fallthrough to later sources, and skip-version cannot bypass it either.
 
 ### No decision and skip-version
 
-If no source decides, the run fails with `VersionChangeError` (reason
-`missing`) — except when an authorized skip label applies, and except in
-dry-run, where a missing decision is swallowed and reported as "no plan"
-(see [Effects](#effects-and-gates)).
+`skip-version` is an **optional, explicit owner/admin bypass** — never an
+implicit fallback and never a way to override a decision:
 
-The skip is precise: the label must be on the PR itself (not on a referenced
-issue), matched case-insensitively against `policies.skip_version_label`
-(default `skip-version`). Authorization additionally requires a `labeled`
-timeline event for that label, the label still present on the PR, and at
-least one actor of such an event currently holding `admin`/`maintain`
-collaborator permission. Lookup failures fail closed (treated as not
-authorized).
+- It is consulted only after all configured sources have been checked and none
+  decided. A PR with an impact hit or an ambiguous/below-minimum hit is never
+  skipped by it.
+- With `release_at: patch` and no decision hit, the release is a patch by
+  default; an authorized skip label is the only way to avoid versioning. With
+  `minor`, `major` or `null` and no decision hit, the run fails with
+  `VersionChangeError` (`missing`) unless an authorized skip label applies.
+  In dry-run, a missing decision is reported as "no plan"
+  (see [Effects](#effects-and-gates)).
+- The label must be on the PR itself (not on a referenced issue), matched
+  case-insensitively against `policies.skip_version_label`
+  (default `skip-version`). Authorization requires that the **last**
+  `labeled`/`unlabeled` event for that label is `labeled`, that the label is
+  still present on the PR, and that the actor of that last event currently
+  holds `admin`/`maintain` collaborator permission. Lookup failures fail closed
+  (treated as not authorized). An unauthorized skip label never skips.
 
 ### Current version bootstrap
 

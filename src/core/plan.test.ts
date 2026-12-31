@@ -329,6 +329,15 @@ version:
         ).toBe("ambiguous");
     });
 
+    it("does not allow an authorized skip label to override a decisive impact", () => {
+        expect(
+            decideChange(config, { pr: pr(["fix", DEFAULT_SKIP_LABEL]), issues: [] }, true),
+        ).toMatchObject({ change: { bump: "patch" }, sources: ["pr_labels"] });
+        expect(
+            decideChange(config, { pr: pr(["feature", DEFAULT_SKIP_LABEL]), issues: [] }, true),
+        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr_labels"] });
+    });
+
     it("does not allow an authorized skip label to bypass ambiguity", () => {
         expect(() =>
             decideChange(
