@@ -7,6 +7,7 @@ import { doctor } from "./doctor.js";
 import {
     applyVersionPatterns,
     planSummary,
+    prCommentBody,
     validateVersionPatterns,
     writeOutputs,
 } from "./files.js";
@@ -314,5 +315,63 @@ version: {}
         );
         expect(messages).toContain("tag_prefix 'v 1' contains whitespace");
         expect(messages).toContain("dist.dir without dist.command may pack a stale directory");
+    });
+});
+
+describe("prCommentBody", () => {
+    function workflowWithSources(sources: string, skipLabel?: string) {
+        const skip = skipLabel ? `, skip_version_label: ${skipLabel}` : "";
+        return parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: patch, labels: {} }
+    policies: { sources: [${sources}]${skip} }
+`).workflow;
+    }
+
+    it("lists one checklist bullet per configured source, in order", () => {
+        const body = prCommentBody(
+            "<!-- marker -->",
+            workflowWithSources("pr_name, pr_labels, issues_labels"),
+        );
+        expect(body.split("\n")[0]).toBe("<!-- marker -->");
+        expect(body).toContain("- [ ] PR title matches a `pr_name` pattern");
+        expect(body).toContain(
+            "- [ ] Impact or release label on the PR itself (`pr_labels`): " +
+                "`breaking` (major), `feature` (minor), `fix` (patch)",
+        );
+        expect(body).toContain(
+            "- [ ] Impact or release label on a referenced issue closed by this PR (`issues_labels`)",
+        );
+        expect(body.indexOf("- [ ] PR title")).toBeLessThan(body.indexOf("(`pr_labels`)"));
+        expect(body.indexOf("(`pr_labels`)")).toBeLessThan(body.indexOf("(`issues_labels`)"));
+        expect(body).not.toMatch(/\d+\.\d+\.\d+/);
+    });
+
+    it("only lists bullets for the configured sources", () => {
+        const nameOnly = prCommentBody("<!-- marker -->", workflowWithSources("pr_name"));
+        expect(nameOnly).toContain("PR title matches a `pr_name` pattern");
+        expect(nameOnly).not.toContain("`pr_labels`");
+        expect(nameOnly).not.toContain("`issues_labels`");
+
+        const issuesOnly = prCommentBody("<!-- marker -->", workflowWithSources("issues_labels"));
+        expect(issuesOnly).toContain("(`issues_labels`)");
+        expect(issuesOnly).not.toContain("PR title matches");
+        expect(issuesOnly).not.toContain("`pr_labels`");
+    });
+
+    it("mentions the authorized skip label and who may apply it", () => {
+        const body = prCommentBody("<!-- marker -->", workflowWithSources("pr_labels"));
+        expect(body).toContain(
+            "- [ ] Authorized skip: the `skip-version` label on the PR, " +
+                "applied by an owner or maintainer",
+        );
+
+        const custom = prCommentBody(
+            "<!-- marker -->",
+            workflowWithSources("pr_labels", "no-bump"),
+        );
+        expect(custom).toContain("Authorized skip: the `no-bump` label");
+        expect(custom).not.toContain("`skip-version`");
     });
 });

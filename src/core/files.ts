@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { WorkflowConfig } from "../config.js";
-import type { ReleasePlan } from "./plan.js";
+import type { Source, WorkflowConfig } from "../config.js";
+import { DEFAULT_SKIP_LABEL, type ReleasePlan } from "./plan.js";
 
 function writeText(path: string, content: string): void {
     mkdirSync(dirname(path), { recursive: true });
@@ -186,19 +186,32 @@ export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan):
     return written;
 }
 
-/** Generic checklist body for a PR comment. Never includes a version number. */
+function sourceChecklistItem(source: Source, impactLabels: string): string {
+    if (source === "pr_name") {
+        return "- [ ] PR title matches a `pr_name` pattern for the intended impact (major, minor or patch)";
+    }
+    if (source === "pr_labels") {
+        return `- [ ] Impact or release label on the PR itself (\`pr_labels\`): ${impactLabels}`;
+    }
+    return `- [ ] Impact or release label on a referenced issue closed by this PR (\`issues_labels\`): ${impactLabels}`;
+}
+
+/** Source-aware checklist body for a PR comment. Never includes a version number. */
 export function prCommentBody(marker: string, config: ConfigLike): string {
     const { label, policies } = config;
+    const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
+    const impactLabels = `\`${label.major}\` (major), \`${label.minor}\` (minor), \`${label.patch}\` (patch)`;
     return [
         marker,
         "## Etiquetar release summary",
         "",
         `Sources checked in order: ${policies.sources.map((s) => `\`${s}\``).join(", ")}.`,
-        `Impact labels: \`${label.major}\` (major), \`${label.minor}\` (minor), \`${label.patch}\` (patch).`,
+        `Impact labels: ${impactLabels}.`,
         "",
-        "- [ ] Impact label on the PR or its referenced issues",
+        ...policies.sources.map((source) => sourceChecklistItem(source, impactLabels)),
         "- [ ] Release authorized by `release_at` or a release label",
         "- [ ] Tag, Release and files will be created on merge",
+        `- [ ] Authorized skip: the \`${skipLabel}\` label on the PR, applied by an owner or maintainer, bypasses versioning when no source decides`,
     ].join("\n");
 }
 
