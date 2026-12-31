@@ -50,6 +50,16 @@ function mockAdapter(labels: string[] = ["feature"], skipAuthorized = false) {
     } satisfies PlatformAdapter;
 }
 
+function configWithSources(sources: Config["workflow"]["policies"]["sources"]): Config {
+    return {
+        ...config,
+        workflow: {
+            ...config.workflow,
+            policies: { ...config.workflow.policies, sources },
+        },
+    };
+}
+
 function mockDeps(): ApplyDeps {
     return {
         runDistCommands: vi.fn(),
@@ -66,6 +76,7 @@ describe("applyRelease with mocked adapter and deps", () => {
         const result = await applyRelease(config, adapter, 42, {}, deps);
 
         expect(result.plan?.version).toBe("1.3.0");
+        expect(result.plan?.sources).toEqual(["pr_labels"]);
         expect(result.plan?.tag).toBe("v1.3.0");
         expect(result.plan?.released).toBe(true);
         expect(deps.writeOutputs).toHaveBeenCalledWith(
@@ -185,7 +196,7 @@ describe("applyRelease with mocked adapter and deps", () => {
         const adapter = mockAdapter(["fix", "feature", "skip-version"], true);
         const deps = mockDeps();
         await expect(applyRelease(config, adapter, 42, {}, deps)).rejects.toThrow(
-            /ambiguous version labels in source 'pr': fix, feature/,
+            /ambiguous version labels in source 'pr_labels': fix, feature/,
         );
         expect(adapter.createTag).not.toHaveBeenCalled();
         expect(deps.writeOutputs).not.toHaveBeenCalled();
@@ -195,7 +206,7 @@ describe("applyRelease with mocked adapter and deps", () => {
         const adapter = mockAdapter(["fix", "feature"]);
         const deps = mockDeps();
         await expect(applyRelease(config, adapter, 42, { dry_run: true }, deps)).rejects.toThrow(
-            /ambiguous version labels in source 'pr': fix, feature/,
+            /ambiguous version labels in source 'pr_labels': fix, feature/,
         );
         expect(adapter.createTag).not.toHaveBeenCalled();
         expect(deps.writeOutputs).not.toHaveBeenCalled();
@@ -240,7 +251,7 @@ describe("applyRelease with mocked adapter and deps", () => {
         );
     });
 
-    it("skips collecting issues when issues is not a policy source", async () => {
+    it("skips collecting issues when issues_labels is not a policy source", async () => {
         const adapter = mockAdapter();
         adapter.getPullRequest.mockResolvedValueOnce({
             number: 42,
@@ -252,6 +263,52 @@ describe("applyRelease with mocked adapter and deps", () => {
         });
         await applyRelease(config, adapter, 42, {}, mockDeps());
         expect(adapter.getIssue).not.toHaveBeenCalled();
+    });
+
+    it("collects issues when issues_labels is a policy source", async () => {
+        const adapter = mockAdapter([]);
+        adapter.getPullRequest.mockResolvedValueOnce({
+            number: 42,
+            title: "Add feature",
+            labels: [],
+            body: "Closes #7",
+            merged: true,
+            closesIssues: [7],
+        });
+        adapter.getIssue.mockResolvedValue({ number: 7, title: "Issue", labels: ["feature"] });
+        const result = await applyRelease(
+            configWithSources(["issues_labels"]),
+            adapter,
+            42,
+            {},
+            mockDeps(),
+        );
+        expect(adapter.getIssue).toHaveBeenCalledWith(7);
+        expect(result.plan?.version).toBe("1.3.0");
+        expect(result.plan?.sources).toEqual(["issues_labels"]);
+    });
+
+    it("does not collect issues when only pr_name is a policy source", async () => {
+        const adapter = mockAdapter([]);
+        adapter.getPullRequest.mockResolvedValueOnce({
+            number: 42,
+            title: "feat: Add feature",
+            labels: [],
+            body: "Closes #7",
+            merged: true,
+            closesIssues: [7],
+        });
+        const base = configWithSources(["pr_name"]);
+        const prNameConfig: Config = {
+            ...base,
+            workflow: {
+                ...base.workflow,
+                pr_name: { major: [], minor: ["^feat(\\([^)]*\\))?:"], patch: [] },
+            },
+        };
+        const result = await applyRelease(prNameConfig, adapter, 42, {}, mockDeps());
+        expect(adapter.getIssue).not.toHaveBeenCalled();
+        expect(result.plan?.sources).toEqual(["pr_name"]);
     });
 });
 
