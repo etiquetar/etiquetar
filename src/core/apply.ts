@@ -1,7 +1,7 @@
 import { packDist, runDistCommands } from "../adapters/gh.js";
 import type { Config } from "../config.js";
 import { doctor } from "./doctor.js";
-import { applyVersionPatterns, prCommentBody, writeOutputs } from "./files.js";
+import { applyVersionPatterns, planSummary, prCommentBody, writeOutputs } from "./files.js";
 import {
     collectIssues,
     DEFAULT_SKIP_LABEL,
@@ -12,10 +12,13 @@ import {
 } from "./plan.js";
 import type { PlatformAdapter } from "./types.js";
 
+export type SkipReason = "doctor" | "skip-label" | "dry-run";
+
 export interface ApplyResult {
     plan?: ReleasePlan;
     diagnostics: ReturnType<typeof doctor>;
     skipped: boolean;
+    skipReason?: SkipReason;
 }
 
 /** Injectable side effects; defaults call the real filesystem/process helpers. */
@@ -33,6 +36,16 @@ const defaultDeps: ApplyDeps = {
     writeOutputs,
 };
 
+function currentVersion(latestName: string | undefined, prefix: string): string {
+    if (!latestName) {
+        return "0.0.0";
+    }
+    if (!latestName.startsWith(prefix)) {
+        throw new Error(`latest tag '${latestName}' does not start with tag_prefix '${prefix}'`);
+    }
+    return latestName.slice(prefix.length);
+}
+
 /** Read-only diagnostics for an open PR; posts the generic checklist comment. */
 export async function checkPr(
     config: Config,
@@ -42,7 +55,7 @@ export async function checkPr(
 ): Promise<ApplyResult> {
     const diagnostics = doctor(config);
     if (options.doctor && diagnostics.some((d) => d.level === "error")) {
-        return { diagnostics, skipped: true };
+        return { diagnostics, skipped: true, skipReason: "doctor" };
     }
     if (options.prComment ?? config.workflow.publish.pr_comment) {
         await adapter.postPrComment(
@@ -62,60 +75,88 @@ export async function applyRelease(
     overrides: { dry_run?: boolean; doctor?: boolean; skipRelease?: boolean } = {},
     deps: ApplyDeps = defaultDeps,
 ): Promise<ApplyResult> {
+    const { files, dist, publish, policies } = config.workflow;
     const diagnostics = doctor(config);
-    if (overrides.doctor && diagnostics.some((d) => d.level === "error")) {
-        return { diagnostics, skipped: true };
+    const releaseInvariantBroken = publish.create_release && !publish.create_tag;
+    if (
+        releaseInvariantBroken ||
+        (overrides.doctor && diagnostics.some((d) => d.level === "error"))
+    ) {
+        return { diagnostics, skipped: true, skipReason: "doctor" };
     }
 
     const pr = await adapter.getPullRequest(prNumber);
-    const issues = await collectIssues(pr, (number) => adapter.getIssue(number));
+    if (!pr.merged) {
+        throw new Error(`PR #${prNumber} is not merged; applyRelease requires a merged PR`);
+    }
+    const issues = policies.sources.includes("issues")
+        ? await collectIssues(pr, (number) => adapter.getIssue(number))
+        : [];
     const signals: Signals = { pr, issues };
 
-    const prefix = config.workflow.policies.tag_prefix;
+    const prefix = policies.tag_prefix;
     const latest = await adapter.getLatestTag(prefix);
-    const current = latest?.name.slice(prefix.length) ?? "0.0.0";
-    const skipLabel = config.workflow.policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
-    const skipAuthorized = (await adapter.isSkipAuthorized?.(prNumber, skipLabel)) ?? false;
-    const { files, dist, publish } = config.workflow;
+    const current = currentVersion(latest?.name, prefix);
+    const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
+    const skipAuthorized = await adapter.isSkipAuthorized(prNumber, skipLabel);
     const dryRun = overrides.dry_run ?? publish.dry_run;
     let plan: ReleasePlan | undefined;
+    let decisionMissing = false;
     try {
         plan = planRelease(config, signals, current, skipAuthorized);
     } catch (error) {
-        // In dry-run a missing version decision is informational, not fatal.
-        if (!(dryRun && error instanceof VersionChangeError)) {
-            throw error;
+        if (error instanceof VersionChangeError) {
+            if (!dryRun) {
+                throw error;
+            }
+            decisionMissing = true;
+        } else {
+            throw latest
+                ? new Error(
+                      `invalid latest tag '${latest.name}' for tag_prefix '${prefix}': ${error instanceof Error ? error.message : String(error)}`,
+                  )
+                : error;
         }
     }
 
     if (!plan) {
-        return { diagnostics, skipped: true };
+        return {
+            diagnostics,
+            skipped: true,
+            skipReason: decisionMissing ? "dry-run" : "skip-label",
+        };
     }
 
-    const trace = deps.writeOutputs(files, plan);
+    // Managed outputs follow the same write policy as version patterns: only
+    // written when changes are actually committed (never in dry-run).
+    const changed = files.commit_changes && !dryRun ? deps.applyVersionPatterns(files, plan.version) : [];
+    const trace =
+        files.commit_changes && !dryRun ? deps.writeOutputs(files, plan) : [];
     if (dryRun) {
-        return { plan, diagnostics, skipped: true };
+        return { plan, diagnostics, skipped: true, skipReason: "dry-run" };
     }
 
-    const changed = deps.applyVersionPatterns(files, plan.version);
     const toCommit = new Set([...changed, ...trace]);
     if (files.commit_changes && toCommit.size > 0) {
         await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
     }
 
-    if (dist.command) {
-        deps.runDistCommands(dist.command);
-    }
+    const willRelease = publish.create_release && publish.create_tag && !overrides.skipRelease;
     const assets: string[] = [];
-    if (dist.dir) {
-        assets.push(deps.packDist(dist.dir, plan.version));
+    if (willRelease) {
+        if (dist.command) {
+            deps.runDistCommands(dist.command);
+        }
+        if (dist.dir) {
+            assets.push(deps.packDist(dist.dir, plan.version));
+        }
     }
 
-    const sha = await adapter.getHeadSha();
+    const sha = latest?.sha || (await adapter.getHeadSha());
     if (publish.create_tag) {
         await adapter.createTag(plan.tag, sha);
     }
-    if (publish.create_release && publish.create_tag && !overrides.skipRelease) {
+    if (willRelease) {
         await adapter.createRelease({
             tag: plan.tag,
             name: plan.tag,
@@ -128,17 +169,5 @@ export async function applyRelease(
 
 /** Helper exposed for local tooling: prints the version decision as JSON. */
 export function formatPlan(plan: ReleasePlan): string {
-    return JSON.stringify(
-        {
-            current: plan.current,
-            version: plan.version,
-            tag: plan.tag,
-            change: plan.change,
-            sources: plan.sources,
-            labels: plan.labels,
-            released: plan.released,
-        },
-        null,
-        4,
-    );
+    return JSON.stringify(planSummary(plan), null, 4);
 }

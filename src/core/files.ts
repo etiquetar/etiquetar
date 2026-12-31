@@ -12,9 +12,60 @@ function expand(template: string, version: string): string {
     return template.replaceAll("{version}", version);
 }
 
+function expandRegexp(template: string, version: string): string {
+    return expand(template, version.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+}
+
+/** Paths owned by writeOutputs, which version_patterns must not touch. */
+export function managedOutputs(files: WorkflowConfig["files"]): string[] {
+    return [files.decision_trace_file, files.release_notes_file, files.changelog_file].filter(
+        (path): path is string => Boolean(path),
+    );
+}
+
+/** Return errors for version_patterns that overlap managed outputs or have invalid flags. */
+export function validateVersionPatterns(files: WorkflowConfig["files"]): string[] {
+    const managed = managedOutputs(files);
+    const errors: string[] = [];
+    for (const pattern of files.version_patterns) {
+        if (managed.includes(pattern.path)) {
+            errors.push(`version_patterns path '${pattern.path}' overlaps a managed output`);
+        }
+        if (pattern.mode === "regexp") {
+            const flags = patternFlags(pattern.replace_all, pattern.flags);
+            try {
+                new RegExp(expandRegexp(pattern.pattern, "0.0.0"), flags);
+            } catch {
+                errors.push(`invalid regexp in '${pattern.path}'`);
+            }
+        }
+    }
+    return errors;
+}
+
+function patternFlags(replaceAll: boolean, flags: string): string {
+    const unique = new Set(flags.replaceAll("g", "").split(""));
+    if (replaceAll) {
+        unique.add("g");
+    }
+    return [...unique].join("");
+}
+
+/** Shared JSON summary of a release plan for traces and local tooling. */
+export function planSummary(plan: ReleasePlan): Record<string, unknown> {
+    return {
+        sources: plan.sources,
+        labels: plan.labels,
+        change: plan.change,
+        current: plan.current,
+        version: plan.version,
+        released: plan.released,
+    };
+}
+
 /** Apply configured version patterns to workspace files. Returns changed paths. */
 export function applyVersionPatterns(files: WorkflowConfig["files"], version: string): string[] {
-    const managed = [files.decision_trace_file, files.release_notes_file, files.changelog_file];
+    const managed = managedOutputs(files);
     const changed: string[] = [];
 
     for (const pattern of files.version_patterns) {
@@ -27,11 +78,19 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
         let matches = 0;
 
         if (pattern.mode === "literal") {
-            result = source.replaceAll(expand(pattern.pattern, version), replacement);
-            matches = source.split(expand(pattern.pattern, version)).length - 1;
+            const needle = expand(pattern.pattern, version);
+            if (needle.length === 0) {
+                continue;
+            }
+            if (pattern.replace_all) {
+                matches = source.split(needle).length - 1;
+                result = source.replaceAll(needle, replacement);
+            } else {
+                matches = source.includes(needle) ? 1 : 0;
+                result = source.replace(needle, replacement);
+            }
         } else {
-            const flags = `${pattern.flags}${pattern.replace_all ? "g" : ""}`;
-            const regex = new RegExp(expand(pattern.pattern, version), flags);
+            const regex = new RegExp(expandRegexp(pattern.pattern, version), patternFlags(pattern.replace_all, pattern.flags));
             result = source.replace(regex, () => {
                 matches++;
                 return replacement;
@@ -51,24 +110,33 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
     return changed;
 }
 
+function readChangelog(path: string): string {
+    try {
+        return readFileSync(path, "utf8");
+    } catch {
+        return "# Changelog\n";
+    }
+}
+
+/** Insert a version entry once, right after the `# Changelog` heading if present. */
+function prependChangelogEntry(previous: string, version: string, notes: string): string {
+    const entry = `## ${version}\n\n${notes}\n`;
+    if (previous.includes(`## ${version}\n`)) {
+        return previous;
+    }
+    const heading = /^# Changelog\s*\n/;
+    return heading.test(previous)
+        ? previous.replace(heading, (match) => `${match}\n${entry}\n`)
+        : `${entry}\n${previous}`;
+}
+
 /** Write optional trace, notes and changelog files; return their paths. */
 export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan): string[] {
     const written: string[] = [];
     if (files.decision_trace_file) {
         writeText(
             files.decision_trace_file,
-            `${JSON.stringify(
-                {
-                    sources: plan.sources,
-                    labels: plan.labels,
-                    change: plan.change,
-                    current: plan.current,
-                    version: plan.version,
-                    released: plan.released,
-                },
-                null,
-                4,
-            )}\n`,
+            `${JSON.stringify(planSummary(plan), null, 4)}\n`,
         );
         written.push(files.decision_trace_file);
     }
@@ -77,18 +145,7 @@ export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan):
         written.push(files.release_notes_file);
     }
     if (files.changelog_file) {
-        const previous = (() => {
-            try {
-                return readFileSync(files.changelog_file as string, "utf8");
-            } catch {
-                return "# Changelog\n";
-            }
-        })();
-        const entry = `## ${plan.version}\n\n${plan.notes}\n`;
-        const heading = /^# Changelog\s*\n/;
-        const updated = heading.test(previous)
-            ? previous.replace(heading, (match) => `${match}\n${entry}\n`)
-            : `${entry}\n${previous}`;
+        const updated = prependChangelogEntry(readChangelog(files.changelog_file), plan.version, plan.notes);
         writeText(files.changelog_file, updated);
         written.push(files.changelog_file);
     }
