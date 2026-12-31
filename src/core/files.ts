@@ -182,7 +182,14 @@ export interface ChangelogContext {
 }
 
 function renderTemplate(template: string, values: Record<string, string | undefined>): string {
-    return template.replaceAll(/\{([a-z_]+)\}/g, (match, key: string) => values[key] || match);
+    const rendered = template.replaceAll(
+        /\{([a-z_]+)\}/g,
+        (_match, key: string) => values[key] ?? "",
+    );
+    return rendered
+        .split("\n")
+        .filter((line) => line.trim().length > 0)
+        .join("\n");
 }
 
 /** Insert a version entry once, right after the `# Changelog` heading if present. */
