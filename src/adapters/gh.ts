@@ -152,18 +152,16 @@ export function createGhAdapter(): PlatformAdapter {
             }
             let labels: string[];
             try {
-                labels = JSON.parse(
-                    await gh([
-                        "api",
-                        "repos/{owner}/{repo}/issues/{number}/labels",
-                        "-f",
-                        `number=${number}`,
-                        "--paginate",
-                        "--slurp",
-                        "--jq",
-                        "[.[] | .name]",
-                    ]),
-                ) as string[];
+                const output = await gh([
+                    "api",
+                    "repos/{owner}/{repo}/issues/{number}/labels",
+                    "-f",
+                    `number=${number}`,
+                    "--paginate",
+                    "--jq",
+                    ".[] | .name",
+                ]);
+                labels = output.split("\n").filter(Boolean).map((line) => JSON.parse(line) as string);
             } catch {
                 return false;
             }
@@ -238,11 +236,13 @@ export function createGhAdapter(): PlatformAdapter {
                 "api",
                 `repos/{owner}/{repo}/issues/${number}/comments`,
                 "--paginate",
-                "--slurp",
                 "--jq",
-                "[.[] | {id: .id, body: .body}]",
+                ".[] | {id: .id, body: .body}",
             ]);
-            const comments = JSON.parse(json) as Array<{ id: string; body: string }>;
+            const comments = json
+                .split("\n")
+                .filter(Boolean)
+                .map((line) => JSON.parse(line) as { id: string; body: string });
             const found = comments.find((comment) => comment.body.includes(marker));
             if (found) {
                 await gh([
