@@ -11,9 +11,12 @@ inputs:
         required: false
         default: docs/etiquetar.yml
     doctor:
-        description: "Run read-only diagnostics without writing anything."
+        description: "Fail when doctor reports error diagnostics (does not prevent writes)."
         required: false
         default: "false"
+    pr:
+        description: "Pull request number (default: resolved from the GitHub event)."
+        required: false
     dry_run:
         description: "Compute the plan without writing files, building, tagging or releasing."
         required: false
@@ -54,6 +57,7 @@ runs:
           env:
               INPUT_CONFIG: ${{ inputs.config }}
               INPUT_DOCTOR: ${{ inputs.doctor }}
+              INPUT_PR: ${{ inputs.pr }}
               INPUT_DRY_RUN: ${{ inputs.dry_run }}
               INPUT_PR_COMMENT: ${{ inputs.pr_comment }}
               INPUT_SKIP_RELEASE: ${{ inputs.skip_release }}
