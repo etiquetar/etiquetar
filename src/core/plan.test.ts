@@ -148,9 +148,18 @@ version:
             sources: ["pr"],
             labels: ["breaking"],
         });
-        expect(() =>
-            decideChange(config, { pr: pr(["feature", "Feature", "FEATURE"]), issues: [] }, false),
-        ).toThrow(VersionChangeError);
+        expect(
+            decideChange(
+                config,
+                { pr: pr(["release:rc", "Release:RC", "RELEASE:RC"]), issues: [] },
+                false,
+            ),
+        ).toEqual({
+            kind: "change",
+            change: { format: "rc" },
+            sources: ["pr"],
+            labels: ["release:rc"],
+        });
     });
 
     it("reports the source and conflicting labels with no skip hint", () => {
@@ -257,9 +266,9 @@ version:
         expect(() =>
             decideChange(minorOnly, { pr: pr(["release:rc"]), issues: [] }, false),
         ).toThrow(VersionChangeError);
-        expect(
-            decideChange(minorOnly, { pr: pr(["feature"]), issues: [] }, false),
-        ).toMatchObject({ change: { bump: "minor" } });
+        expect(decideChange(minorOnly, { pr: pr(["feature"]), issues: [] }, false)).toMatchObject({
+            change: { bump: "minor" },
+        });
     });
 });
 
