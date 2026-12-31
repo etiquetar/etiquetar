@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.1.2
+
+## fix: keep one blank line between changelog entries and no trailing blank line (#44)
+
 ## 5.1.1
 
 ## docs: describe etiquetar-driven release in AGENTS.md (#43)
