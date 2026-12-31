@@ -43,7 +43,7 @@ export async function applyRelease(
     config: Config,
     adapter: PlatformAdapter,
     prNumber: number,
-    overrides: { dry_run?: boolean; doctor?: boolean } = {},
+    overrides: { dry_run?: boolean; doctor?: boolean; skipRelease?: boolean } = {},
 ): Promise<ApplyResult> {
     const diagnostics = doctor(config);
     if (overrides.doctor && diagnostics.some((d) => d.level === "error")) {
@@ -90,7 +90,7 @@ export async function applyRelease(
     if (publish.create_tag) {
         await adapter.createTag(plan.tag, sha);
     }
-    if (publish.create_release && publish.create_tag) {
+    if (publish.create_release && publish.create_tag && !overrides.skipRelease) {
         await adapter.createRelease({
             tag: plan.tag,
             name: plan.tag,

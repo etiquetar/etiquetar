@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { createGhAdapter } from "./adapters/gh.js";
 import { loadConfig } from "./config.js";
@@ -24,7 +25,32 @@ async function main(): Promise<void> {
         ? (JSON.parse(readFileSync(eventPath, "utf8")) as Record<string, unknown>)
         : {};
     const pr = event.pull_request as Record<string, unknown> | undefined;
-    const prNumber = Number(pr?.number ?? event.number ?? 0);
+    const explicitPr = input("pr");
+    let prNumber = explicitPr ? Number(explicitPr) : Number(pr?.number ?? event.number ?? 0);
+    if (prNumber === 0) {
+        try {
+            prNumber = Number(
+                execFileSync(
+                    "gh",
+                    [
+                        "pr",
+                        "list",
+                        "--state",
+                        "merged",
+                        "--limit",
+                        "1",
+                        "--json",
+                        "number",
+                        "--jq",
+                        ".[0].number // 0",
+                    ],
+                    { encoding: "utf8" },
+                ).trim(),
+            );
+        } catch {
+            prNumber = 0;
+        }
+    }
     const action = String(event.action ?? "apply");
     const doctorFlag = input("doctor") === "true";
     const dryRun = input("dry_run") ? input("dry_run") === "true" : undefined;
@@ -34,6 +60,7 @@ async function main(): Promise<void> {
         const result = await applyRelease(config, adapter, prNumber, {
             doctor: doctorFlag,
             dry_run: dryRun,
+            skipRelease: input("skip_release") === "true",
         });
         if (result.plan) {
             output("version", result.plan.version);
