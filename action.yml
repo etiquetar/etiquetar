@@ -16,7 +16,7 @@ inputs:
         required: false
         default: docs/etiquetar.yml
     doctor:
-        description: "Run read-only diagnostics (always computed and printed, even when false); when \"true\", error diagnostics block all writes and fail the run. Warnings never fail."
+        description: 'Run read-only diagnostics (always computed and printed, even when false); when "true", error diagnostics block all writes and fail the run. Warnings never fail.'
         required: false
         default: "false"
     pr:
@@ -48,7 +48,7 @@ outputs:
         description: "Resolved change as JSON ({ bump } or { format }). Set whenever a plan is computed, including dry-run; empty on the PR check path and on skip paths."
         value: ${{ steps.etiquetar.outputs.change }}
     released:
-        description: "\"true\" only when a tag and a GitHub Release were actually created; \"false\" when a plan was computed but no Release was created (dry-run, skip_release, or publish.create_release: false); empty on the PR check path and on skip paths."
+        description: '"true" only when a tag and a GitHub Release were actually created; "false" when a plan was computed but no Release was created (dry-run, skip_release, or publish.create_release: false); empty on the PR check path and on skip paths.'
         value: ${{ steps.etiquetar.outputs.released }}
 
 runs:

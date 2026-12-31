@@ -51,15 +51,15 @@ The YAML root must be an object with a `workflow` key; every object is strict
 (unknown keys fail validation). A `version` key is optional (default `{}`)
 and is delegated to `@etiquetar/etiquetar-semver`.
 
-| `workflow` group | Required? | Notes |
-| --- | --- | --- |
-| `label` | yes | `major`/`minor`/`patch` impact label names (all three required, non-empty). |
-| `release` | yes | `release_at` is required (see below); `labels` (format → label name) defaults to `{}`. |
-| `policies` | yes | `sources` required (min 1); `tag_prefix` defaults to `"v"`; `skip_version_label` defaults to `"skip-version"`. |
-| `pr_name` | no (defaults `{}`) | `major`/`minor`/`patch` title-pattern lists, each default `[]`. |
-| `files` | no (defaults `{}`) | `version_patterns` default `[]`; managed outputs default `null`; `apply_changes` default `true`. |
-| `dist` | no (defaults `{}`) | `command` and `dir` default `null`. |
-| `publish` | no (defaults `{}`) | `create_tag`/`create_release` default `true`, `dry_run` default `false`, `pr_comment` default `true`, `pr_comment_marker` default `<!-- etiquetar:release-summary -->`. |
+| `workflow` group | Required?          | Notes                                                                                                                                                                   |
+| ---------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`          | yes                | `major`/`minor`/`patch` impact label names (all three required, non-empty).                                                                                             |
+| `release`        | yes                | `release_at` is required (see below); `labels` (format → label name) defaults to `{}`.                                                                                  |
+| `policies`       | yes                | `sources` required (min 1); `tag_prefix` defaults to `"v"`; `skip_version_label` defaults to `"skip-version"`.                                                          |
+| `pr_name`        | no (defaults `{}`) | `major`/`minor`/`patch` title-pattern lists, each default `[]`.                                                                                                         |
+| `files`          | no (defaults `{}`) | `version_patterns` default `[]`; managed outputs default `null`; `apply_changes` default `true`.                                                                        |
+| `dist`           | no (defaults `{}`) | `command` and `dir` default `null`.                                                                                                                                     |
+| `publish`        | no (defaults `{}`) | `create_tag`/`create_release` default `true`, `dry_run` default `false`, `pr_comment` default `true`, `pr_comment_marker` default `<!-- etiquetar:release-summary -->`. |
 
 Validation rejects `create_release: true` with `create_tag: false`, and a
 `pr_comment_marker` that contains a newline or is only whitespace.
@@ -75,7 +75,7 @@ text file; package publishing stays in each repository's own workflow.
 ### Sources and priority
 
 `policies.sources` is a priority order, not a union. Sources are tried in
-order and only the first source *with a decision hit* decides, with no
+order and only the first source _with a decision hit_ decides, with no
 fallthrough afterwards (see "terminal" below). The canonical names are
 `pr_name`, `pr_labels` and `issues_labels`; legacy `pr` and `issues` are
 accepted as aliases for `pr_labels` and `issues_labels`. Duplicate sources
@@ -91,7 +91,7 @@ or `[issues, issues_labels]`).
   guard). In the decision trace, the evidence "labels" for a `pr_name`
   decision are the matched pattern strings.
 - `pr_labels` reads the PR's labels.
-- `issues_labels` collects labels from the issues the PR *closes* — only
+- `issues_labels` collects labels from the issues the PR _closes_ — only
   issues referenced in the PR body with a closing keyword
   (`close`/`closes`/`closed`, `fix`/`fixes`/`fixed`, `resolve`/`resolves`/
   `resolved`, followed by `#N`; matched case-insensitively, deduplicated).
@@ -118,7 +118,7 @@ The deciding source must yield exactly one decision. Label matching is
 case-insensitive and repeated identical labels count once. What counts is
 the number of distinct impacts plus distinct release formats in that source:
 more than one is ambiguous and fails with `VersionChangeError` (reason
-`ambiguous`) listing the conflicts. Two formats bound to the *same* label
+`ambiguous`) listing the conflicts. Two formats bound to the _same_ label
 value still count as two formats (and fail), as do two matching `pr_name`
 impact categories. Ambiguity is checked before `release_at`, so conflicts
 fail regardless of the minimum impact, and an authorized skip label cannot
@@ -130,7 +130,7 @@ bypass them.
 `major`, or explicit `null` (there is no default).
 
 - Impact hit (label or `pr_name` pattern): must meet the minimum. With
-  `release_at: null`, an impact hit *never* authorizes a release — only a
+  `release_at: null`, an impact hit _never_ authorizes a release — only a
   release format label does.
 - Format hit (labels only): counts as impact `patch`, so it fails when
   `release_at` is `minor` or `major`, and succeeds with `patch` or `null`.
@@ -173,19 +173,19 @@ leading `-` or `/`, or a trailing `/`.
 
 Each pattern edits one text file. Fields:
 
-| Field | Required | Default | Notes |
-| --- | --- | --- | --- |
-| `path` | yes | — | Workspace file to edit (non-empty). Must not overlap a managed output. |
-| `mode` | yes | — | `literal` or `regexp`. |
-| `pattern` | yes | — | 1–500 chars; nested quantifiers are rejected. |
-| `replacement` | `regexp` only | `literal`: `"{version}"` | Required for `regexp`; optional for `literal`. |
-| `replace_all` | no | `false` | Replace every match instead of the first. |
-| `max_matches` | no | `1` | Integer 1–100; more matches than this fail the run. |
-| `flags` | no | `""` | `regexp` only: subset of `gimsuy`, deduplicated; `g` is stripped and re-added only when `replace_all` is true. Ignored for `literal`. |
+| Field         | Required      | Default                  | Notes                                                                                                                                 |
+| ------------- | ------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`        | yes           | —                        | Workspace file to edit (non-empty). Must not overlap a managed output.                                                                |
+| `mode`        | yes           | —                        | `literal` or `regexp`.                                                                                                                |
+| `pattern`     | yes           | —                        | 1–500 chars; nested quantifiers are rejected.                                                                                         |
+| `replacement` | `regexp` only | `literal`: `"{version}"` | Required for `regexp`; optional for `literal`.                                                                                        |
+| `replace_all` | no            | `false`                  | Replace every match instead of the first.                                                                                             |
+| `max_matches` | no            | `1`                      | Integer 1–100; more matches than this fail the run.                                                                                   |
+| `flags`       | no            | `""`                     | `regexp` only: subset of `gimsuy`, deduplicated; `g` is stripped and re-added only when `replace_all` is true. Ignored for `literal`. |
 
 `{version}` expands to the planned version: literally in `replacement` (and
 in literal patterns), but regex-escaped inside a `regexp` pattern. Zero
-matches are a silent no-op. A missing file is only a doctor *warning*, but
+matches are a silent no-op. A missing file is only a doctor _warning_, but
 the apply step then fails reading it.
 
 ### Managed outputs
@@ -214,19 +214,19 @@ the apply step then fails reading it.
 `files.apply_changes` (default `true`) gates writing pattern matches and
 managed outputs locally, and staging/committing them. When `false`, no
 files are written and no commit is created — but dist, tag and Release still
-run subject to the gates below. Files are written locally *before* the dist
+run subject to the gates below. Files are written locally _before_ the dist
 build, so a dist failure leaves a dirty, uncommitted tree (nothing is
 committed, tagged or released). With `apply_changes: true` but no diff,
 there is no commit.
 
 ## Effects and gates
 
-| Effect | Happens when |
-| --- | --- |
-| Bump commit (`chore: release <tag>`, pushed to `origin HEAD`) | `apply_changes` is true, not dry-run, and the staged diff is non-empty. Independent of the `publish` flags below. |
-| Git tag | `publish.create_tag` is true and not dry-run. The tag always points at the current `HEAD` (after the optional bump commit). An existing tag at the same SHA is idempotent; at a different SHA it throws. |
-| Dist build/pack + GitHub Release | All of: `create_tag` and `create_release` true, not dry-run, and the action's `skip_release` is not `"true"`. |
-| PR comment | PR check path only, when `pr_comment` is effectively true (single marked comment, updated in place, no version numbers). |
+| Effect                                                        | Happens when                                                                                                                                                                                             |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bump commit (`chore: release <tag>`, pushed to `origin HEAD`) | `apply_changes` is true, not dry-run, and the staged diff is non-empty. Independent of the `publish` flags below.                                                                                        |
+| Git tag                                                       | `publish.create_tag` is true and not dry-run. The tag always points at the current `HEAD` (after the optional bump commit). An existing tag at the same SHA is idempotent; at a different SHA it throws. |
+| Dist build/pack + GitHub Release                              | All of: `create_tag` and `create_release` true, not dry-run, and the action's `skip_release` is not `"true"`.                                                                                            |
+| PR comment                                                    | PR check path only, when `pr_comment` is effectively true (single marked comment, updated in place, no version numbers).                                                                                 |
 
 Consequences worth knowing:
 
@@ -255,10 +255,10 @@ action on both paths and in CLI `plan`/`apply` — even when doctor is not
 or `doctor: true` for CLI `plan`/`apply` (the CLI `doctor` subcommand exits
 `1` on errors).
 
-| Level | Diagnostics |
-| --- | --- |
-| error | A `release.labels` format not defined in `version.formats`; invalid `version_patterns` regexps or overlaps with managed outputs; managed outputs not distinct; label collisions (impact vs impact, impact vs release label, release label vs release label, skip label vs any impact/release label); unsafe `tag_prefix` (see above); `create_release` without `create_tag` (already rejected at parse time). |
-| warning | A `version_patterns` path that does not exist; `dist.dir` without `dist.command` (may pack a stale directory); `dist.dir` already present in the workspace. |
+| Level   | Diagnostics                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| error   | A `release.labels` format not defined in `version.formats`; invalid `version_patterns` regexps or overlaps with managed outputs; managed outputs not distinct; label collisions (impact vs impact, impact vs release label, release label vs release label, skip label vs any impact/release label); unsafe `tag_prefix` (see above); `create_release` without `create_tag` (already rejected at parse time). |
+| warning | A `version_patterns` path that does not exist; `dist.dir` without `dist.command` (may pack a stale directory); `dist.dir` already present in the workspace.                                                                                                                                                                                                                                                   |
 
 In the action, blocking is opt-in (`doctor` defaults to `"false"`): printed
 errors alone do not fail the run. The CLI is stricter — `plan`/`apply`
@@ -273,7 +273,7 @@ run: `actions/setup-node@v6` provisions Node 22, then
 access; `dist/` is not committed), and the built entrypoint runs from your
 workspace. It therefore requires a Linux runner (`bash`, `/bin/sh`, `tar`;
 `gh` and `git` are preinstalled on GitHub runners). Maintainers: the moving
-`v3` tag is *not* moved by this repo's `publish.yml` (which only creates the
+`v3` tag is _not_ moved by this repo's `publish.yml` (which only creates the
 `v<version>` release) — point it at the latest release commit manually.
 
 You do not need to configure a git identity: the action supplies a fallback
@@ -281,14 +281,14 @@ You do not need to configure a git identity: the action supplies a fallback
 
 ### Triggers and paths
 
-| Event | Path |
-| --- | --- |
-| `pull_request` / `pull_request_target` (open, synchronize, reopened, …) | Check path: read-only doctor checks when `doctor: "true"`, plus the marked comment when `pr_comment` is enabled. No PR data is fetched and no outputs are set. |
-| `pull_request` / `pull_request_target` with `types: [closed]` and the PR merged | Release path. Note a bare `pull_request:` trigger uses the default types and excludes `closed`; prefer the `push` path below. |
-| `pull_request` closed without merging | Skipped ("PR closed without merge"); no outputs. |
-| `push` (use `branches: [main]`) | Release path for the merged PR found for `HEAD` (or the `pr` input if given). |
-| `workflow_dispatch` | Release path; the merged PR for `HEAD` is found the same way (or use the `pr` input). |
-| Any other event | Throws `unsupported GITHUB_EVENT_NAME`. |
+| Event                                                                           | Path                                                                                                                                                           |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pull_request` / `pull_request_target` (open, synchronize, reopened, …)         | Check path: read-only doctor checks when `doctor: "true"`, plus the marked comment when `pr_comment` is enabled. No PR data is fetched and no outputs are set. |
+| `pull_request` / `pull_request_target` with `types: [closed]` and the PR merged | Release path. Note a bare `pull_request:` trigger uses the default types and excludes `closed`; prefer the `push` path below.                                  |
+| `pull_request` closed without merging                                           | Skipped ("PR closed without merge"); no outputs.                                                                                                               |
+| `push` (use `branches: [main]`)                                                 | Release path for the merged PR found for `HEAD` (or the `pr` input if given).                                                                                  |
+| `workflow_dispatch`                                                             | Release path; the merged PR for `HEAD` is found the same way (or use the `pr` input).                                                                          |
+| Any other event                                                                 | Throws `unsupported GITHUB_EVENT_NAME`.                                                                                                                        |
 
 With no event name (local runs), the payload is used as a fallback:
 `refs/heads/main` is a release event and a payload PR is a check event.
@@ -304,38 +304,38 @@ Boolean inputs (`doctor`, `dry_run`, `pr_comment`, `skip_release`) accept a
 trimmed, case-insensitive `"true"`/`"false"`; any other non-empty value
 fails the run. An empty value counts as unset.
 
-| Input | Required | Default | Description |
-| --- | --- | --- | --- |
-| `config` | no | action default `docs/etiquetar.yml` | Path to the YAML configuration file, relative to the consumer workspace. |
-| `doctor` | no | action default `"false"` | Error diagnostics block writes and fail the run only when `"true"`; diagnostics are always computed and printed. |
-| `pr` | no | unset; resolved from the GitHub event | Pull request number override (must be a positive integer, otherwise the run fails). Unset: the event PR, or the merged PR found for `HEAD` on push to main / `workflow_dispatch`. |
-| `dry_run` | no | unset in the action; inherits `workflow.publish.dry_run` (default `false`) | Compute the plan without writing files, building, committing, tagging or releasing. A missing decision in dry-run yields no plan instead of failing. |
-| `pr_comment` | no | unset in the action; inherits `workflow.publish.pr_comment` (default `true`) | Override `workflow.publish.pr_comment` for the PR check path; ignored on the release path. |
-| `skip_release` | no | action default `"false"` | Apply files and commit/tag when enabled, but skip dist and the GitHub Release, leaving them to the caller. |
-| `github_token` | no | action default `${{ github.token }}` | Token used as `GH_TOKEN` by the `gh` commands of the run step only. Git pushes (bump commit, tag) use the `actions/checkout` credentials instead. |
+| Input          | Required | Default                                                                      | Description                                                                                                                                                                       |
+| -------------- | -------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`       | no       | action default `docs/etiquetar.yml`                                          | Path to the YAML configuration file, relative to the consumer workspace.                                                                                                          |
+| `doctor`       | no       | action default `"false"`                                                     | Error diagnostics block writes and fail the run only when `"true"`; diagnostics are always computed and printed.                                                                  |
+| `pr`           | no       | unset; resolved from the GitHub event                                        | Pull request number override (must be a positive integer, otherwise the run fails). Unset: the event PR, or the merged PR found for `HEAD` on push to main / `workflow_dispatch`. |
+| `dry_run`      | no       | unset in the action; inherits `workflow.publish.dry_run` (default `false`)   | Compute the plan without writing files, building, committing, tagging or releasing. A missing decision in dry-run yields no plan instead of failing.                              |
+| `pr_comment`   | no       | unset in the action; inherits `workflow.publish.pr_comment` (default `true`) | Override `workflow.publish.pr_comment` for the PR check path; ignored on the release path.                                                                                        |
+| `skip_release` | no       | action default `"false"`                                                     | Apply files and commit/tag when enabled, but skip dist and the GitHub Release, leaving them to the caller.                                                                        |
+| `github_token` | no       | action default `${{ github.token }}`                                         | Token used as `GH_TOKEN` by the `gh` commands of the run step only. Git pushes (bump commit, tag) use the `actions/checkout` credentials instead.                                 |
 
 Pushes made with the default `GITHUB_TOKEN` do not trigger other workflows.
 If downstream workflows must run on the bump commit/tag, pass a PAT both as
 `github_token` and as `token:` on `actions/checkout`, e.g.:
 
 ```yaml
-    - uses: actions/checkout@v6
-      with:
-          fetch-depth: 0
-          token: ${{ secrets.PAT }}
-    - uses: etiquetar/etiquetar@v3
-      with:
-          config: docs/etiquetar.yml
-          github_token: ${{ secrets.PAT }}
+- uses: actions/checkout@v6
+  with:
+      fetch-depth: 0
+      token: ${{ secrets.PAT }}
+- uses: etiquetar/etiquetar@v3
+  with:
+      config: docs/etiquetar.yml
+      github_token: ${{ secrets.PAT }}
 ```
 
 ### Outputs
 
-| Output | Description |
-| --- | --- |
-| `version` | Planned version without the tag prefix. |
-| `tag` | Planned git tag, including `tag_prefix`. |
-| `change` | Resolved change as JSON (`{ bump }` or `{ format }`). |
+| Output     | Description                                                   |
+| ---------- | ------------------------------------------------------------- |
+| `version`  | Planned version without the tag prefix.                       |
+| `tag`      | Planned git tag, including `tag_prefix`.                      |
+| `change`   | Resolved change as JSON (`{ bump }` or `{ format }`).         |
 | `released` | `"true"` only when a tag and a Release were actually created. |
 
 Outputs are set on the release path when a plan is computed, including
@@ -351,13 +351,13 @@ may have been created.
 Explicit `permissions:` blocks revoke every unspecified permission, so grant
 only what the path you run needs:
 
-| Path / feature | Minimum |
-| --- | --- |
-| PR check with `pr_comment` enabled | `pull-requests: write` (post/update the marked comment). The check itself fetches no PR data. |
-| PR check with `pr_comment` disabled | No write permissions needed (diagnostics are local). |
-| Release path (PR labels only) | `contents: write` (bump commit, tag push, Release) + `pull-requests: read` (read the PR, find the merged PR for `HEAD`). |
-| Release with `issues_labels` in `sources` | Add `issues: read` (fetch the referenced issues). |
-| Release with the skip-version lookup | Add `issues: read` (read the PR timeline/labels for the authorization check; if the token cannot read them, the lookup fails closed). |
+| Path / feature                            | Minimum                                                                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| PR check with `pr_comment` enabled        | `pull-requests: write` (post/update the marked comment). The check itself fetches no PR data.                                         |
+| PR check with `pr_comment` disabled       | No write permissions needed (diagnostics are local).                                                                                  |
+| Release path (PR labels only)             | `contents: write` (bump commit, tag push, Release) + `pull-requests: read` (read the PR, find the merged PR for `HEAD`).              |
+| Release with `issues_labels` in `sources` | Add `issues: read` (fetch the referenced issues).                                                                                     |
+| Release with the skip-version lookup      | Add `issues: read` (read the PR timeline/labels for the authorization check; if the token cannot read them, the lookup fails closed). |
 
 A single job handling both the check and release events therefore needs at
 least `contents: write` and `pull-requests: write` (as in the quick start),
@@ -380,11 +380,11 @@ npx @etiquetar/etiquetar plan  --pr <number> [--config <path>]
 npx @etiquetar/etiquetar apply --pr <number> [--config <path>]
 ```
 
-| Command | Behavior |
-| --- | --- |
-| `doctor` | Print diagnostics; exit `1` on errors. `--pr` is exempt (accepted but unused) despite the usage string. |
-| `plan` | Forces `doctor: true` and `dry_run: true`: prints diagnostics and the plan JSON, writes nothing. |
-| `apply` | Forces `doctor: true` and `dry_run: false` (overriding `workflow.publish.dry_run`): runs the full release flow. |
+| Command  | Behavior                                                                                                        |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| `doctor` | Print diagnostics; exit `1` on errors. `--pr` is exempt (accepted but unused) despite the usage string.         |
+| `plan`   | Forces `doctor: true` and `dry_run: true`: prints diagnostics and the plan JSON, writes nothing.                |
+| `apply`  | Forces `doctor: true` and `dry_run: false` (overriding `workflow.publish.dry_run`): runs the full release flow. |
 
 `--config` defaults to `docs/etiquetar.yml` relative to the working
 directory. Unknown arguments, duplicate `--config`/`--pr` flags, and missing
