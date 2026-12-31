@@ -43,7 +43,7 @@ jobs:
 
             - name: Checklist comment
               if: github.event.pull_request.head.repo.full_name == github.repository
-              uses: ./
+              uses: etiquetar/etiquetar@v5
               with:
                   config: .github/etiquetar.yml
                   doctor: "false"
