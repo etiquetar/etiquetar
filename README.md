@@ -14,14 +14,23 @@ configuration. The file has four groups:
 - `label`, `release`, `policies` — decide the version from labels (impact
   `major`/`minor`/`patch` or prerelease formats from `version.formats`).
 - `files` — literal/regexp `version_patterns`, trace/notes/changelog files and
-  `commit_changes` for the files that belong in git.
+  `apply_changes` for the files that belong in git.
 - `dist` — optional `command` (shell commands) and `dir`; the generated output
   is packed and attached as a release asset, **never committed to git**.
 - `publish` — `create_tag`, `create_release`, `dry_run`, `pr_comment` and
   `pr_comment_marker`.
 
 There are no npm/cargo/maven-specific keys. `files.version_patterns` edits any
-text file; package publishing stays in each repository's own workflow.
+text file; package publishing stays in each repository's own workflow. Each
+pattern has `path`, `mode` (`literal` or `regexp`) and `pattern`, with
+`{version}` expanding to the planned version. `replacement` is required when
+`mode` is `regexp` and optional for `literal` (when omitted, `pattern` itself
+is used as the replacement).
+
+`files.apply_changes` (default `true`) controls writing pattern matches and
+managed outputs (`decision_trace_file`, `release_notes_file`,
+`changelog_file`) and staging/committing the changed files. When `false`, no
+files are written and no commit is created.
 
 ### Version decision contract
 

@@ -54,10 +54,12 @@ workflow:
         # Literal substrings or bounded regexps, with {version} expanding to
         # the planned version. Paths are workspace-relative. Patterns are
         # capped at 500 chars, reject nested quantifiers (ReDoS protection)
-        # and are bounded by max_matches. Must not overlap decision_trace_file,
-        # release_notes_file or changelog_file.
+        # and are bounded by max_matches. `replacement` is required when
+        # mode is regexp and optional for literal (when omitted, `pattern`
+        # itself is used as the replacement). Must not overlap
+        # decision_trace_file, release_notes_file or changelog_file.
         version_patterns: []
-        # Example for a plain VERSION file:
+        # Example for a plain VERSION file (literal: replacement optional):
         # - path: VERSION
         #   mode: literal
         #   pattern: "{version}\n"
@@ -76,9 +78,10 @@ workflow:
         changelog_file: null
 
         # Write managed outputs and stage and commit the files changed above
-        # when there is a diff. Skipped in dry-run. Pushes made with
-        # GITHUB_TOKEN do not trigger other workflows.
-        commit_changes: true
+        # when there is a diff. When false, no pattern or managed output files
+        # are written and no commit is created. Skipped in dry-run. Pushes made
+        # with GITHUB_TOKEN do not trigger other workflows.
+        apply_changes: true
 
     # 3. Generated distribution artifact (never committed) ------------------
     # `command` (a single shell command or a list of commands) runs after
