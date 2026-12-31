@@ -161,7 +161,10 @@ export function createGhAdapter(): PlatformAdapter {
                     "--jq",
                     ".[] | .name",
                 ]);
-                labels = output.split("\n").filter(Boolean).map((line) => JSON.parse(line) as string);
+                labels = output
+                    .split("\n")
+                    .filter(Boolean)
+                    .map((line) => JSON.parse(line) as string);
             } catch {
                 return false;
             }
