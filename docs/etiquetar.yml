@@ -211,13 +211,17 @@ workflow:
         # pattern or managed-output files and creates no bump commit, but
         # dist commands, the tag and the Release still run; `true` writes the
         # files locally BEFORE dist runs, after snapshotting the
-        # `version_patterns` paths and managed outputs. On any pre-commit
-        # error (including a dist command or packing failure) those files are
-        # restored/deleted best-effort and the error is rethrown — no commit,
-        # tag or release from that run — but external side effects of
-        # `dist.command` outside those files are not undone. Dry-run writes
-        # nothing. `true` with no diff creates no commit. The bump commit
-        # message is
+        # `version_patterns` paths and managed outputs. On any error before
+        # the release completes — including a dist command or packing
+        # failure and a commitFiles failure — those files are
+        # restored/deleted best-effort and the error is rethrown, so no tag
+        # or release follows a failed commit/push. On a `git push` failure
+        # inside commitFiles, the adapter first rolls back its local release
+        # commit (`git reset --soft HEAD~1`) and unstages its paths, then
+        # throws, so the core restore leaves the working tree back at the
+        # snapshot. External side effects of `dist.command` outside those
+        # files are not undone. Dry-run writes nothing. `true` with no diff
+        # creates no commit. The bump commit message is
         # `chore: release <tag>`, pushed to origin HEAD — so the release job
         # must be checked out on a branch, not a detached SHA (see the
         # consumer-workflow note at the top of this file). Skipped in dry-run.

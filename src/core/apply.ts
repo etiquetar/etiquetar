@@ -214,7 +214,16 @@ export async function applyRelease(
 
     const toCommit = new Set([...changed, ...trace]);
     if (files.apply_changes && toCommit.size > 0) {
-        await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
+        try {
+            await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
+        } catch (error) {
+            // A commit/push failure must not leave the bumped files on disk:
+            // restore the pre-write snapshot (best-effort) and rethrow.
+            if (snapshot) {
+                restoreSnapshot(snapshot);
+            }
+            throw error;
+        }
     }
 
     if (publish.create_tag) {

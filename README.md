@@ -220,9 +220,13 @@ managed outputs locally, and staging/committing them. When `false`, no
 files are written and no commit is created — but dist, tag and Release still
 run subject to the gates below. Files are written locally _before_ the dist
 build, after snapshotting the `version_patterns` paths and managed outputs.
-On any pre-commit error — including a `dist.command` or packing failure —
-those files are restored or deleted best-effort and the error is rethrown,
-so nothing is committed, tagged or released; side effects of `dist.command`
+On any error before the release completes — including a `dist.command` or
+packing failure and a `commitFiles` failure — those files are restored or
+deleted best-effort and the error is rethrown, so no tag or Release follows
+a failed commit/push. On a `git push` failure inside `commitFiles`, the
+adapter first rolls back its local release commit (`git reset --soft
+HEAD~1`) and unstages its paths, then throws, so the core restore leaves
+the working tree back at the snapshot. Side effects of `dist.command`
 outside those tracked files (e.g. other build artifacts) are not undone.
 Dry-run writes nothing. With `apply_changes: true` but no diff, there is no
 commit.
@@ -245,6 +249,11 @@ Consequences worth knowing:
   enabled, but skips dist and the GitHub Release entirely.
 - Dry-run computes the plan and returns it without writing files, building,
   committing, tagging or releasing.
+- A `commitFiles` failure (including a `git push` failure) rolls back before
+  tagging/releasing: the adapter undoes its local release commit with
+  `git reset --soft HEAD~1` and unstages its paths, then the core restores
+  or deletes the snapshotted `version_patterns` and managed-output files
+  best-effort (external `dist.command` side effects are not undone).
 - Release mechanics: a version containing `-` is a prerelease. The Release
   is created as `gh release create <tag> --title <tag> --notes <notes>
   --verify-tag` (plus `--prerelease` when applicable). `dist.command`
