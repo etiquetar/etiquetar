@@ -17,32 +17,34 @@ const createGhAdapter = vi.fn(() => ({
     createRelease: vi.fn(),
     postPrComment: vi.fn(),
 }));
-const loadConfig = vi.fn((): Config => ({
-    workflow: {
-        label: { major: "breaking", minor: "feature", patch: "fix" },
-        release: { release_at: null, labels: {} },
-        policies: { sources: ["pr"], tag_prefix: "v", skip_version_label: "skip-version" },
-        files: {
-            version_patterns: [],
-            decision_trace_file: null,
-            release_notes_file: null,
-            changelog_file: null,
-            apply_changes: true,
+const loadConfig = vi.fn(
+    (): Config => ({
+        workflow: {
+            label: { major: "breaking", minor: "feature", patch: "fix" },
+            release: { release_at: null, labels: {} },
+            policies: { sources: ["pr"], tag_prefix: "v", skip_version_label: "skip-version" },
+            files: {
+                version_patterns: [],
+                decision_trace_file: null,
+                release_notes_file: null,
+                changelog_file: null,
+                apply_changes: true,
+            },
+            dist: { command: null, dir: null },
+            publish: {
+                create_tag: true,
+                create_release: true,
+                dry_run: false,
+                pr_comment: true,
+                pr_comment_marker: "<!-- etiquetar:release-summary -->",
+            },
         },
-        dist: { command: null, dir: null },
-        publish: {
-            create_tag: true,
-            create_release: true,
-            dry_run: false,
-            pr_comment: true,
-            pr_comment_marker: "<!-- etiquetar:release-summary -->",
-        },
-    },
-    version: {
-        format: "{major}.{minor}.{patch}",
-        formats: {},
-    } as Config["version"],
-}));
+        version: {
+            format: "{major}.{minor}.{patch}",
+            formats: {},
+        } as Config["version"],
+    }),
+);
 
 vi.mock("./adapters/gh.js", () => ({ createGhAdapter }));
 vi.mock("./config.js", () => ({ loadConfig }));
@@ -182,27 +184,27 @@ describe("action bool inputs", () => {
         );
     });
 
-    it.each([
-        "INPUT_DRY_RUN",
-        "INPUT_PR_COMMENT",
-        "INPUT_DOCTOR",
-        "INPUT_SKIP_RELEASE",
-    ])("rejects an invalid %s value", async (key) => {
-        process.env[key] = "yes";
-        const prCommentInput = key === "INPUT_PR_COMMENT";
-        if (prCommentInput) {
-            process.env.GITHUB_EVENT_NAME = "pull_request";
-        }
-        const error = vi.spyOn(console, "error").mockImplementation(() => {});
-        try {
-            await runAction(prCommentInput ? { pull_request: { number: 42 } } : undefined);
-            expect(error).toHaveBeenCalledWith(`invalid ${key} 'yes'; expected 'true' or 'false'`);
-            expect(process.exitCode).toBe(1);
-            expect(applyRelease).not.toHaveBeenCalled();
-            expect(checkPr).not.toHaveBeenCalled();
-        } finally {
-            process.exitCode = 0;
-            error.mockRestore();
-        }
-    });
+    it.each(["INPUT_DRY_RUN", "INPUT_PR_COMMENT", "INPUT_DOCTOR", "INPUT_SKIP_RELEASE"])(
+        "rejects an invalid %s value",
+        async (key) => {
+            process.env[key] = "yes";
+            const prCommentInput = key === "INPUT_PR_COMMENT";
+            if (prCommentInput) {
+                process.env.GITHUB_EVENT_NAME = "pull_request";
+            }
+            const error = vi.spyOn(console, "error").mockImplementation(() => {});
+            try {
+                await runAction(prCommentInput ? { pull_request: { number: 42 } } : undefined);
+                expect(error).toHaveBeenCalledWith(
+                    `invalid ${key} 'yes'; expected 'true' or 'false'`,
+                );
+                expect(process.exitCode).toBe(1);
+                expect(applyRelease).not.toHaveBeenCalled();
+                expect(checkPr).not.toHaveBeenCalled();
+            } finally {
+                process.exitCode = 0;
+                error.mockRestore();
+            }
+        },
+    );
 });

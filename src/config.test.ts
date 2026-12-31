@@ -23,7 +23,9 @@ version_patterns:
       mode: regexp
       pattern: '"version": "[^"]+"'
 `;
-        expect(() => parseFiles(source)).toThrowError(/replacement is required when mode is regexp/);
+        expect(() => parseFiles(source)).toThrowError(
+            /replacement is required when mode is regexp/,
+        );
 
         let thrown: unknown;
         try {
