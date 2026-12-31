@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { packDist, runDistCommands } from "../adapters/gh.js";
+import { basename, dirname } from "node:path";
+import { packDist, repositorySlug, runDistCommands } from "../adapters/gh.js";
 import type { Config } from "../config.js";
 import { doctor } from "./doctor.js";
 import {
     applyVersionPatterns,
+    type ChangelogContext,
     managedOutputs,
     planSummary,
     prCommentBody,
@@ -91,6 +92,17 @@ function restoreSnapshot(snapshot: Map<string, string | null>): void {
             // Keep restoring the remaining files; the original error wins.
         }
     }
+}
+
+/** Release link and deterministic dist asset name for the changelog footer. */
+function changelogContext(config: Config, plan: ReleasePlan): ChangelogContext {
+    const slug = repositorySlug();
+    const releaseUrl = slug
+        ? `https://github.com/${slug}/releases/tag/${encodeURIComponent(plan.tag)}`
+        : undefined;
+    const distDir = config.workflow.dist.dir;
+    const assets = distDir ? [`dist-${plan.version}-${basename(distDir)}.tar.gz`] : [];
+    return { releaseUrl, assets };
 }
 
 /** Read-only diagnostics for an open PR; posts the generic checklist comment. */
@@ -233,7 +245,9 @@ export async function applyRelease(
     try {
         snapshot = write ? snapshotFiles(files) : undefined;
         changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
-        trace = write ? deps.writeOutputs(files, effectivePlan) : [];
+        trace = write
+            ? deps.writeOutputs(files, effectivePlan, changelogContext(config, effectivePlan))
+            : [];
         if (dryRun) {
             return { plan: effectivePlan, diagnostics, skipped: true, skipReason: "dry-run" };
         }

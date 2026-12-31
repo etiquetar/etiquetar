@@ -311,7 +311,7 @@ files: {}
         };
         expect(writeOutputs(files, plan)).toEqual([trace, changelog]);
         const first = readFileSync(changelog, "utf8");
-        expect(first).toContain("## 1.3.0\n\n## Add feature (#42)");
+        expect(first).toContain("## 1.3.0\n\n- Add feature (#42)");
         expect(writeOutputs(files, plan)).toEqual([trace, changelog]);
         expect(readFileSync(changelog, "utf8")).toBe(first);
         expect(JSON.parse(readFileSync(trace, "utf8"))).toEqual(planSummary(plan));
@@ -334,7 +334,7 @@ files: {}
         writeOutputs(files, plan);
         const first = readFileSync(changelog, "utf8");
         expect(first.startsWith("\uFEFF# Changelog\r\n")).toBe(true);
-        expect(first).toContain("## 1.3.0\r\n\r\n## Add feature (#42)\r\n");
+        expect(first).toContain("## 1.3.0\r\n\r\n- Add feature (#42)\r\n");
         expect(first.split("## 1.3.0")).toHaveLength(2);
         writeOutputs(files, plan);
         expect(readFileSync(changelog, "utf8")).toBe(first);
@@ -356,7 +356,7 @@ files: {}
         };
         writeOutputs(files, plan);
         const first = readFileSync(changelog, "utf8");
-        expect(first).toBe("# Changelog\n\n## 1.3.0\n\n## Add feature (#42)\n");
+        expect(first).toBe("# Changelog\n\n## 1.3.0\n\n- Add feature (#42)\n");
         expect(first.indexOf("# Changelog")).toBeLessThan(first.indexOf("## 1.3.0"));
         writeOutputs(files, plan);
         expect(readFileSync(changelog, "utf8")).toBe(first);
@@ -378,8 +378,36 @@ files: {}
         };
         writeOutputs(files, plan);
         expect(readFileSync(changelog, "utf8")).toBe(
-            "# Changelog\n\n## 1.3.0\n\n## Add feature (#42)\n\n## 1.2.3\n\nOld notes\n",
+            "# Changelog\n\n## 1.3.0\n\n- Add feature (#42)\n\n## 1.2.3\n\nOld notes\n",
         );
+    });
+
+    it("links the version heading to the release and lists dist assets in the footer", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "# Changelog\n", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        const context = {
+            releaseUrl: "https://github.com/etiquetar/etiquetar/releases/tag/v1.3.0",
+            assets: ["dist-1.3.0-dist.tar.gz"],
+        };
+        writeOutputs(files, plan, context);
+        const expected =
+            "# Changelog\n\n## [1.3.0](https://github.com/etiquetar/etiquetar/releases/tag/v1.3.0)\n\n" +
+            "- Add feature (#42)\n\n- Release: [1.3.0](https://github.com/etiquetar/etiquetar/releases/tag/v1.3.0)\n" +
+            "- Dist: dist-1.3.0-dist.tar.gz\n";
+        expect(readFileSync(changelog, "utf8")).toBe(expected);
+        writeOutputs(files, plan, context);
+        expect(readFileSync(changelog, "utf8")).toBe(expected);
     });
 
     it("does not duplicate an existing CRLF entry in a BOM changelog", () => {

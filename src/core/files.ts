@@ -160,20 +160,47 @@ function readChangelog(path: string): string {
     }
 }
 
+/** Optional release context for a changelog entry. */
+export interface ChangelogContext {
+    /** Link to the GitHub Release for this version, when known. */
+    releaseUrl?: string;
+    /** Filenames of the assets attached to the Release. */
+    assets?: string[];
+}
+
 /** Insert a version entry once, right after the `# Changelog` heading if present. */
-function prependChangelogEntry(previous: string, version: string, notes: string): string {
+function prependChangelogEntry(
+    previous: string,
+    version: string,
+    notes: string,
+    context: ChangelogContext = {},
+): string {
     const bom = previous.startsWith("\uFEFF") ? "\uFEFF" : "";
     const body = bom ? previous.slice(bom.length) : previous;
     const eol = body.includes("\r\n") ? "\r\n" : "\n";
-    const existing = new RegExp(`^## ${escapeRegExp(version)}(?:\\r?\\n|$)`, "m");
+    const existing = new RegExp(
+        `^## (?:\\[)?${escapeRegExp(version)}(?:\\])?(?:\\(|$|\\r?\\n)`,
+        "m",
+    );
     if (existing.test(body)) {
         return previous;
     }
     const normalizedNotes = notes
         .replace(/\r\n|\r/g, "\n")
         .split("\n")
-        .join(eol);
-    const entry = `## ${version}${eol}${eol}${normalizedNotes}${eol}`;
+        .join(eol)
+        .replace(/^## (.+)$/gm, "- $1");
+    const footer = [
+        context.releaseUrl ? `- Release: [${version}](${context.releaseUrl})` : "",
+        ...(context.assets ?? []).map((asset) => `- Dist: ${asset}`),
+    ].filter(Boolean);
+    const entryLines = [
+        context.releaseUrl ? `## [${version}](${context.releaseUrl})` : `## ${version}`,
+        "",
+        normalizedNotes,
+        ...(footer.length > 0 ? ["", ...footer] : []),
+    ];
+    const entry = `${entryLines.join(eol)}${eol}`;
     const heading = /^# Changelog[ \t]*(?:\r\n|\n|$)/;
     const match = body.match(heading);
     if (match) {
@@ -184,7 +211,11 @@ function prependChangelogEntry(previous: string, version: string, notes: string)
 }
 
 /** Write optional trace, notes and changelog files; return their paths. */
-export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan): string[] {
+export function writeOutputs(
+    files: WorkflowConfig["files"],
+    plan: ReleasePlan,
+    context: ChangelogContext = {},
+): string[] {
     const written: string[] = [];
     if (files.decision_trace_file) {
         writeText(files.decision_trace_file, `${JSON.stringify(planSummary(plan), null, 4)}\n`);
@@ -196,7 +227,7 @@ export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan):
     }
     if (files.changelog_file) {
         const previous = readChangelog(files.changelog_file);
-        const updated = prependChangelogEntry(previous, plan.version, plan.notes);
+        const updated = prependChangelogEntry(previous, plan.version, plan.notes, context);
         writeText(files.changelog_file, updated);
         written.push(files.changelog_file);
     }
