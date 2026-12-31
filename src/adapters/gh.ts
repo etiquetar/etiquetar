@@ -55,9 +55,7 @@ function archiveDir(dir: string, name: string): string {
 
 function closingIssueNumbers(body: string): number[] {
     const found = new Set<number>();
-    for (const match of body.matchAll(
-        /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi,
-    )) {
+    for (const match of body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi)) {
         found.add(Number(match[1]));
     }
     return [...found];
@@ -93,7 +91,13 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async getIssue(number: number): Promise<Issue> {
-            const json = await gh(["issue", "view", String(number), "--json", "number,title,labels"]);
+            const json = await gh([
+                "issue",
+                "view",
+                String(number),
+                "--json",
+                "number,title,labels",
+            ]);
             const data = JSON.parse(json) as {
                 number: number;
                 title: string;
@@ -122,7 +126,11 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async isSkipAuthorized(number: number, label: string): Promise<boolean> {
-            let timeline: Array<{ event: string; label?: { name: string }; actor?: { login: string } }>;
+            let timeline: Array<{
+                event: string;
+                label?: { name: string };
+                actor?: { login: string };
+            }>;
             try {
                 timeline = JSON.parse(
                     await gh([
@@ -137,7 +145,9 @@ export function createGhAdapter(): PlatformAdapter {
             } catch {
                 return false;
             }
-            if (!timeline.some((event) => event.event === "labeled" && event.label?.name === label)) {
+            if (
+                !timeline.some((event) => event.event === "labeled" && event.label?.name === label)
+            ) {
                 return false;
             }
             let labels: string[];
