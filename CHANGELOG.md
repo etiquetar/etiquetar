@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.4.1](https://github.com/etiquetar/etiquetar/releases/tag/v5.4.1)
+
+- [fix: use PR body as commit message body on squash merges](https://github.com/etiquetar/etiquetar/commit/bf62ad815370b0fd46e0975dffbada8b0b70a60f)
+
+- Release: [5.4.1](https://github.com/etiquetar/etiquetar/releases/tag/v5.4.1)
+- Dist: dist-5.4.1-dist.tar.gz
+
 ## [5.4.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.4.0)
 
 - [feat: render changelog entries from merged PR commit messages](https://github.com/etiquetar/etiquetar/commit/a939da7c290b727eabf1b136d590f7666721b361)
