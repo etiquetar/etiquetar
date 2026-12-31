@@ -115,7 +115,12 @@ function resolvePrNumber(
     if (fromEvent > 0) {
         return fromEvent;
     }
-    if ((name === "push" || name === "") && event.ref === "refs/heads/main") {
+    // workflow_dispatch is a release event without a PR payload; fall back
+    // to the merged PR for HEAD, as push to main does.
+    if (
+        name === "workflow_dispatch" ||
+        ((name === "push" || name === "") && event.ref === "refs/heads/main")
+    ) {
         return findMergedPrBySha();
     }
     return 0;
