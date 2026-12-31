@@ -146,15 +146,15 @@ version:
     formats:
         rc: "{version}-rc.{code}"
 `);
-        expect(() =>
-            decideChange(minorOnly, { pr: pr(["fix"]), issues: [] }, false),
-        ).toThrow(VersionChangeError);
+        expect(() => decideChange(minorOnly, { pr: pr(["fix"]), issues: [] }, false)).toThrow(
+            VersionChangeError,
+        );
         expect(() =>
             decideChange(minorOnly, { pr: pr(["release:rc"]), issues: [] }, false),
         ).toThrow(VersionChangeError);
         expect(
             decideChange(minorOnly, { pr: pr(["feature", "release:rc"]), issues: [] }, false),
-        ).toMatchObject({ change: { format: "rc" } });
+        ).toMatchObject({ change: { bump: "minor" } });
     });
 });
 

@@ -37,7 +37,7 @@ function mockAdapter(labels: string[] = ["feature"], skipAuthorized = false) {
             labels,
             body: "",
             merged: true,
-            closesIssues: [],
+            closesIssues: [] as number[],
         })),
         getIssue: vi.fn(async (number: number) => ({ number, title: "Issue", labels: [] })),
         getLatestTag: vi.fn(async () => ({ name: "v1.2.3", sha: "abc" })),
@@ -86,9 +86,11 @@ describe("applyRelease with mocked adapter and deps", () => {
 
     it("tags latest.sha when no files were committed", async () => {
         const adapter = mockAdapter();
-        const deps = mockDeps();
-        deps.applyVersionPatterns.mockReturnValueOnce([]);
-        deps.writeOutputs.mockReturnValueOnce([]);
+        const deps: ApplyDeps = {
+            ...mockDeps(),
+            applyVersionPatterns: vi.fn(() => []),
+            writeOutputs: vi.fn(() => []),
+        };
         await applyRelease(config, adapter, 42, {}, deps);
         expect(adapter.commitFiles).not.toHaveBeenCalled();
         expect(adapter.createTag).toHaveBeenCalledWith("v1.3.0", "abc");
@@ -201,7 +203,7 @@ describe("applyRelease with mocked adapter and deps", () => {
             number: 42,
             title: "Add feature",
             labels: ["feature"],
-            body: "",
+            body: "Closes #7",
             merged: true,
             closesIssues: [7],
         });

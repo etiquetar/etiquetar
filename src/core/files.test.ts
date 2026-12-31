@@ -29,7 +29,12 @@ afterEach(() => {
 });
 
 function filesConfig(body: string) {
-    return parseConfigDocument(body).workflow.files;
+    const indented = body
+        .trim()
+        .split("\n")
+        .map((line) => `    ${line}`)
+        .join("\n");
+    return parseConfigDocument(`workflow:\n${indented}\n`).workflow.files;
 }
 
 describe("applyVersionPatterns", () => {
@@ -119,9 +124,7 @@ workflow:
 version: {}
 `);
         const messages = doctor(config).map((d) => d.message);
-        expect(messages).toContain(
-            `version_patterns path '${path}' overlaps a managed output`,
-        );
+        expect(messages).toContain(`version_patterns path '${path}' overlaps a managed output`);
         expect(messages).toContain(
             "skip_version_label 'breaking' collides with an impact or release label",
         );
