@@ -3,7 +3,9 @@
 # This file is both the documented example and the live configuration for
 # release automation. The `workflow` block drives decisions and effects;
 # `version` is passed to @etiquetar/etiquetar-semver (writeConfig/nextVersion).
-# Action or CLI inputs override the loaded config key by key.
+# The action exposes specific inputs (config, doctor, pr, dry_run, pr_comment,
+# skip_release) and the CLI has its own flags; unset optional inputs inherit
+# their values from the YAML config.
 #
 # Config is language-agnostic: there is no npm/cargo/maven-specific key.
 # Use `files.version_patterns` to update any text file and `dist` to build and
@@ -89,6 +91,8 @@ workflow:
     # the new version. `dir` is packed and attached as a release asset; it is
     # NOT staged or committed. Both are skipped unless a tag and release will
     # actually be created.
+    # Commands run via `/bin/sh -c` (POSIX shell) from this trusted repository
+    # configuration; `dir` is never committed (runtime-only).
     # Set `dir: null` to disable the asset; set `command: null` (or []) to
     # disable the build.
     dist:
