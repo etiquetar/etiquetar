@@ -22,7 +22,9 @@ function ghRespond(stdoutByArgs: (args: string[]) => string): void {
             stdout: Readable;
             stderr: Readable;
             stdin: Writable;
+            kill: ReturnType<typeof vi.fn>;
         };
+        child.kill = vi.fn(() => true);
         const stdout = new EventEmitter() as Readable;
         stdout.setEncoding = () => stdout;
         const stderr = new EventEmitter() as Readable;
@@ -117,6 +119,12 @@ describe("parseJsonLines", () => {
         expect(parseJsonLines('\n"a"\n\n"b"\n   \n')).toEqual(["a", "b"]);
     });
 
+    it("ignores non-JSON warning lines alongside valid JSON lines", () => {
+        expect(
+            parseJsonLines('warning: something went wrong\n"a"\nnot json at all\n"b"\n'),
+        ).toEqual(["a", "b"]);
+    });
+
     it("keeps escaped newlines inside JSON strings intact", () => {
         const first = JSON.stringify({ id: 1, body: "line one\nline two" });
         const output = `${first}\n${JSON.stringify({ id: 2, body: "plain" })}`;
@@ -128,6 +136,15 @@ describe("parseJsonLines", () => {
 });
 
 describe("createGhAdapter", () => {
+    it("kills the child and rejects once when gh output exceeds 10 MiB", async () => {
+        ghRespond(() => "x".repeat(10 * 1024 * 1024 + 1));
+
+        await expect(createGhAdapter().getPullRequest(42)).rejects.toThrow(
+            /gh output exceeded 10 MiB limit/,
+        );
+        expect(spawn.mock.results[0].value.kill).toHaveBeenCalledTimes(1);
+    });
+
     it("flattens --slurp timeline pages and accumulates multi-page JSON lines", async () => {
         const timeline = JSON.stringify([
             [
