@@ -8,6 +8,10 @@ function input(name: string): string | undefined {
     return process.env[`INPUT_${name}`] || undefined;
 }
 
+function boolInput(name: string): boolean {
+    return input(name) === "true";
+}
+
 function output(name: string, value: string): void {
     const file = process.env.GITHUB_OUTPUT;
     if (!file) {
@@ -26,7 +30,7 @@ async function main(): Promise<void> {
         : {};
     const pr = event.pull_request as Record<string, unknown> | undefined;
     const explicitPr = input("PR");
-    let prNumber = explicitPr ? Number(explicitPr) : Number(pr?.number ?? event.number ?? 0);
+    let prNumber = Number(explicitPr ?? pr?.number ?? event.number ?? 0);
     if (prNumber === 0 && event.ref === "refs/heads/main") {
         const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
         try {
@@ -58,9 +62,9 @@ async function main(): Promise<void> {
     if (action === "closed" && pr?.merged !== true) {
         return;
     }
-    const doctorFlag = input("DOCTOR") === "true";
-    const dryRun = input("DRY_RUN") ? input("DRY_RUN") === "true" : undefined;
-    const prComment = input("PR_COMMENT") ? input("PR_COMMENT") === "true" : undefined;
+    const doctorFlag = boolInput("DOCTOR");
+    const dryRun = boolInput("DRY_RUN");
+    const prComment = boolInput("PR_COMMENT");
 
     if (prNumber === 0) {
         throw new Error("no pull request found for this event; set INPUT_PR or GH_TOKEN");
@@ -70,7 +74,7 @@ async function main(): Promise<void> {
         const result = await applyRelease(config, adapter, prNumber, {
             doctor: doctorFlag,
             dry_run: dryRun,
-            skipRelease: input("SKIP_RELEASE") === "true",
+            skipRelease: boolInput("SKIP_RELEASE"),
         });
         if (result.plan) {
             output("version", result.plan.version);
