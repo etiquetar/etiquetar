@@ -4,16 +4,16 @@
 
 - [feat: accept plain Conventional Commit prefixes in pr_title](https://github.com/etiquetar/etiquetar/commit/430de43038ea93f389d762173dc21e17923ed0e3)
     ## Summary
+
     Closes #55. Devs no longer need to write raw regexes for common Conventional Commits titles.
     - Plain prefixes in \`pr_title\` (`feat`, `fix`, `breaking`) are expanded to anchored patterns: \`^feat(?:\([^)]*\))?:\`, matching \`feat:\`, \`feat(scope):\`, case-insensitively, and not matching \`feature:\`.
     - \`!\` expands to \`^(?:[a-z]+(?:\([^)]*\))?)?!:\`, so \`feat!:\` is major (and does not also match the \`feat\` minor prefix).
     - Any string containing regex characters stays a raw regex, preserving all existing configs.
-    - \`docs/etiquetar.yml\` shows the simple prefix form first and the equivalent regexes below.
-    ## Validation
+    - \`docs/etiquetar.yml\` shows the simple prefix form first and the equivalent regexes below. ## Validation
     - 235 tests pass: expansion unit tests, \`decideChange\` tests for scoped/uppercase/breaking/non-matching titles, and updated ambiguity/truncation tests using explicit regexes.
     - \`npm run check\`, \`npm run typecheck\`.
-    Closes #55
-    Co-Authored-By: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+      Closes #55
+      Co-Authored-By: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
 
 - Release: [5.6.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.0)
 - Dist: dist-5.6.0-dist.tar.gz
