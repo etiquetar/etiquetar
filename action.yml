@@ -1,5 +1,5 @@
 name: "Etiquetar"
-description: "Label-based versioning, files, tag and release automation. Composite action built at runtime; requires Node 22 and a Linux runner."
+description: "Label-based versioning, files, tag and release automation for GitHub Actions."
 author: "etiquetar"
 branding:
     icon: "tag"
