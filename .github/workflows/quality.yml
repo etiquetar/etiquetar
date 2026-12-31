@@ -112,6 +112,7 @@ jobs:
                     exit 0
                   fi
                   git checkout -B "$PR_BRANCH"
+                  git pull --rebase origin "$PR_BRANCH"
 
                   printf 'style: apply automated formatting\n' > .etiquetar-autocommit
                   printf '%s\n' "${files[@]}" > .etiquetar-autocommit-paths
