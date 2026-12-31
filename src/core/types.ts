@@ -42,6 +42,7 @@ export interface PlatformWriter {
         name: string;
         notes: string;
         assets: string[];
+        prerelease: boolean;
     }): Promise<void>;
     postPrComment(number: number, marker: string, body: string): Promise<void>;
 }
