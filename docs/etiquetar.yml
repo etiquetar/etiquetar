@@ -9,6 +9,9 @@
 # specific inputs (config, doctor, pr, dry_run, pr_comment, skip_release,
 # github_token) and the CLI has its own flags; only unset `dry_run` and
 # `pr_comment` inputs inherit `workflow.publish.*` from this YAML config.
+# `github_token` has no action default: the run step passes
+# `inputs.github_token || github.token` as GH_TOKEN. CLI `apply` requires
+# `--yes` confirmation; CLI `plan` is a dry-run and works on an open PR.
 #
 # Config is language-agnostic: there is no npm/cargo/maven-specific key.
 # Use `files.version_patterns` to update any text file and `dist` to build and
@@ -25,9 +28,11 @@
 #   default (noted per key below). `version` defaults to {} and is delegated
 #   to @etiquetar/etiquetar-semver; an invalid `version` block fails parsing
 #   wrapped as "invalid 'version' configuration".
-# - Runtime note: the composite action provisions Node 22, runs `npm ci` and
-#   builds the action in its own action_path, while this config's file, git
-#   and dist operations run in the consumer workspace (the working directory).
+# - Runtime note: the composite action provisions Node 22 (with the npm
+#   cache configured for the runtime build, keyed on the action's
+#   package-lock.json), runs `npm ci` and builds the action in its own
+#   action_path, while this config's file, git and dist operations run in
+#   the consumer workspace (the working directory).
 # - Consumer workflow triggers (not config keys): enable only ONE release
 #   path per workflow — prefer `push` on main (keeping a bare `pull_request`
 #   trigger, whose default types exclude `closed`, for the check path only).
@@ -59,10 +64,13 @@ workflow:
         patch: fix
 
     # PR title patterns (optional): case-insensitive regexps matched against
-    # the PR title, keyed by impact. Each list defaults to empty when the
-    # key is omitted. Every pattern is validated at parse time (min 1 char,
+    # the PR title, keyed by impact. Only the first 500 characters of the PR
+    # title are matched. Each list defaults to empty when the key is
+    # omitted. Every pattern is validated at parse time (min 1 char,
     # max 500 chars, must compile as a regexp, nested quantifiers rejected
-    # as a ReDoS guard) even when unused, but the patterns are inert unless
+    # as a ReDoS guard — an outer quantifier repeating the group at most
+    # once (?, {0,1} or {1}, e.g. (\d+)?) is allowed, but the guard remains
+    # a heuristic) even when unused, but the patterns are inert unless
     # `pr_title` is listed in policies.sources below. A title match yields
     # only an impact (major/minor/patch); release formats still come only
     # from labels. A title match is subject to the same ambiguity and
@@ -127,9 +135,9 @@ workflow:
         sources:
             - pr_labels
         # Prefix stripped from git tags when discovering the current version.
-        # Default "v"; empty is allowed (doctor skips a falsy prefix, so tags
-        # are then bare versions). Doctor reports an error for a whitespace
-        # prefix, and for any of: glob characters * ? [ , a backslash, the
+        # Default "v"; must be non-empty (an empty value is rejected at
+        # parse time). Doctor reports an error for a whitespace prefix, and
+        # for any of: glob characters * ? [ , a backslash, the
         # characters ~ ^ :, "..", a leading "-" or "/", a trailing "/" and
         # "@{". The current version is bootstrapped only from LOCAL git tags
         # (`git tag --list "<prefix>*" --sort=-v:refname`): no matching tag
@@ -156,32 +164,44 @@ workflow:
         # - path: required, non-empty string.
         # - mode: required, `literal` or `regexp`.
         # - pattern: required, 1-500 chars. Regexp patterns must compile and
-        #   must not nest quantifiers (ReDoS guard); validated at parse time.
+        #   must not nest quantifiers (ReDoS guard; an outer quantifier
+        #   repeating the group at most once — ?, {0,1} or {1}, e.g. (\d+)?
+        #   — is allowed, but the guard remains a heuristic); validated at
+        #   parse time.
         # - replacement: required when mode is regexp; optional for literal
         #   (when omitted for literal, it defaults to "{version}").
         # - replace_all: boolean, default false (first match only).
-        # - flags: string, default "". Regexp mode only; only g i m s u y are
-        #   accepted, duplicates are removed, and `g` is stripped from your
-        #   flags and re-added only when replace_all is true. Ignored for
-        #   literal patterns.
+        # - flags: string, default "". Regexp mode only: a non-empty flags
+        #   with literal mode is rejected at parse ("flags are only valid
+        #   when mode is regexp"). Only g i m s u y are accepted and
+        #   repeats are not allowed — invalid or duplicated flags fail at
+        #   parse with their own error ("invalid regexp flags '<flags>' in
+        #   '<path>'"). `g` is stripped from your flags and re-added only
+        #   when replace_all is true.
         # - max_matches: integer 1-100, default 1; more matches than this
         #   throws at apply time.
+        # - min_matches: integer 0-100, default 1; must be <= max_matches
+        #   (rejected at parse otherwise). Fewer matches than this throws
+        #   at apply time — so zero matches fail unless min_matches is 0.
         # `{version}` in a regexp PATTERN is regex-escaped before compiling
         # (so version dots match literally); in the replacement it is the
         # literal planned version in both modes (literal-mode patterns also
-        # expand {version} literally when searching). Zero matches is a
-        # silent no-op for that pattern. A missing path file is only a doctor
+        # expand {version} literally when searching). Fewer matches than
+        # min_matches (default 1) throws at apply time, so zero matches
+        # fail unless min_matches: 0. A missing path file is only a doctor
         # warning, but applying throws (ENOENT) when the pattern is applied.
         # Paths must not overlap the managed outputs below: overlap is
         # decided on resolved absolute paths (so ./ aliases count too) and
         # is a doctor error, and throws again at apply time if reached.
         version_patterns: []
         # Example for a plain VERSION file holding only the current version
-        # (literal: pattern is the current text; omitted replacement defaults
-        # to "{version}", so the trailing newline after the match is kept):
+        # (regexp: matches a leading semver version whatever it currently
+        # is, so the example never goes stale; the text after the match,
+        # e.g. a trailing newline, is kept):
         # - path: VERSION
-        #   mode: literal
-        #   pattern: "1.2.3"
+        #   mode: regexp
+        #   pattern: '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?'
+        #   replacement: "{version}"
         # Example for package.json (if this repo publishes a package):
         # - path: package.json
         #   mode: regexp
@@ -304,9 +324,14 @@ workflow:
 # (no files written, tagged or released), while the PR check path blocks only
 # when doctor is "true". CLI `plan`/`apply` follow the release rule (errors
 # always block) and CLI `doctor` exits 1 on errors. Warnings never fail.
+# CLI `plan` is a dry-run, so it works on an open (unmerged) PR; CLI `apply`
+# requires a merged PR and `--yes` confirmation, and a flag value starting
+# with `--` is rejected as a missing value.
 # Error catalogue: a release label referencing a format not defined in
 # version.formats; version_patterns problems (managed outputs not distinct,
-# a pattern path overlapping a managed output, invalid regexp/flags); label
+# a pattern path overlapping a managed output, invalid regexp — invalid or
+# duplicated flags and flags on a literal pattern are rejected at parse
+# with their own errors, see the files section above); label
 # collisions matched case-insensitively (impact vs impact, impact vs release,
 # release vs release, skip label vs any reserved decision label); invalid
 # tag_prefix values (listed under policies.tag_prefix above); and
