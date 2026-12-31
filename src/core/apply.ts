@@ -20,7 +20,7 @@ import {
 } from "./plan.js";
 import type { PlatformAdapter } from "./types.js";
 
-export type SkipReason = "doctor" | "skip-label" | "dry-run";
+export type SkipReason = "doctor" | "skip-label" | "dry-run" | "already-released";
 
 export interface ApplyResult {
     plan?: ReleasePlan;
@@ -141,6 +141,11 @@ export async function applyRelease(
 
     const prefix = policies.tag_prefix;
     const latest = await adapter.getLatestTag(prefix);
+    // Reused for the tag below unless a bump commit moves HEAD.
+    let headSha = latest ? await adapter.getHeadSha() : undefined;
+    if (latest && latest.sha === headSha) {
+        return { diagnostics, skipped: true, skipReason: "already-released" };
+    }
     const current = currentVersion(latest?.name, prefix);
     const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
     const skipAuthorized = await adapter.isSkipAuthorized(prNumber, skipLabel);
@@ -216,6 +221,7 @@ export async function applyRelease(
     if (files.apply_changes && toCommit.size > 0) {
         try {
             await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
+            headSha = undefined;
         } catch (error) {
             // A commit/push failure must not leave the bumped files on disk:
             // restore the pre-write snapshot (best-effort) and rethrow.
@@ -227,8 +233,7 @@ export async function applyRelease(
     }
 
     if (publish.create_tag) {
-        const sha = await adapter.getHeadSha();
-        await adapter.createTag(plan.tag, sha);
+        await adapter.createTag(plan.tag, headSha ?? (await adapter.getHeadSha()));
     }
     if (willRelease) {
         await adapter.createRelease({

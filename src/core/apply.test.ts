@@ -201,6 +201,24 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(deps.writeOutputs).not.toHaveBeenCalled();
     });
 
+    it("skips when the latest tag already points at HEAD", async () => {
+        const adapter = mockAdapter();
+        adapter.getHeadSha.mockResolvedValue("abc");
+        const deps = mockDeps();
+        const result = await applyRelease(config, adapter, 42, {}, deps);
+        expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("already-released");
+        expect(result.plan).toBeUndefined();
+        expect(adapter.isSkipAuthorized).not.toHaveBeenCalled();
+        expect(deps.applyVersionPatterns).not.toHaveBeenCalled();
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
+        expect(deps.runDistCommands).not.toHaveBeenCalled();
+        expect(deps.packDist).not.toHaveBeenCalled();
+        expect(adapter.commitFiles).not.toHaveBeenCalled();
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(adapter.createRelease).not.toHaveBeenCalled();
+    });
+
     it("fails on ambiguous labels even when skip-version is authorized", async () => {
         const adapter = mockAdapter(["fix", "feature", "skip-version"], true);
         const deps = mockDeps();
