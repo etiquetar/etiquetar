@@ -186,6 +186,47 @@ describe("applyRelease with mocked adapter and deps", () => {
         );
     });
 
+    it("uses the PR body as the commit message for a single-commit squash merge", async () => {
+        const adapter = mockAdapter();
+        adapter.getPullRequest.mockResolvedValue({
+            number: 42,
+            title: "feat: add check",
+            labels: ["feature"],
+            body: "## Summary\nDetails of the change",
+            merged: true,
+            closesIssues: [],
+        });
+        adapter.getPrCommits.mockResolvedValue([
+            { sha: "aaa", messageHeadline: "feat: add check", messageBody: "" },
+        ]);
+        const configWithChangelog = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                files: { ...config.workflow.files, changelog_file: "CHANGELOG.md" },
+            },
+        };
+        const deps = {
+            ...mockDeps(),
+            writeOutputs: vi.fn(() => []),
+            applyVersionPatterns: vi.fn(() => []),
+            commitFiles: vi.fn(async () => {}),
+        };
+        await applyRelease(configWithChangelog, adapter, 42, {}, deps);
+        expect(deps.writeOutputs).toHaveBeenCalledWith(
+            configWithChangelog.workflow.files,
+            expect.anything(),
+            expect.objectContaining({
+                entries: [
+                    expect.objectContaining({
+                        commitTitle: "feat: add check",
+                        commitMsg: "## Summary\nDetails of the change",
+                    }),
+                ],
+            }),
+        );
+    });
+
     it("skips release creation and dist build when skipRelease is set", async () => {
         const adapter = mockAdapter();
         const deps = mockDeps();

@@ -110,17 +110,20 @@ async function changelogContext(
     const commits = plan.sources.includes("release_at")
         ? []
         : ((await adapter.getPrCommits?.(pr.number)) ?? []);
+    // On a squash merge the PR's single commit has no messageBody in
+    // `gh pr view --json commits`; the PR body is the squash commit's message.
+    const squashBody = commits.length === 1 ? pr.body?.trim() || undefined : undefined;
     const entries = commits.map((commit) => ({
         commitTitle: commit.messageHeadline,
         commitUrl: slug ? `https://github.com/${slug}/commit/${commit.sha}` : undefined,
-        commitMsg: commit.messageBody?.trim() || undefined,
+        commitMsg: commit.messageBody?.trim() || squashBody,
         prNumber: pr.number,
     }));
     if (entries.length === 0 && !plan.sources.includes("release_at") && pr.title) {
         entries.push({
             commitTitle: pr.title,
             commitUrl: slug ? `https://github.com/${slug}/pull/${pr.number}` : undefined,
-            commitMsg: pr.body?.trim() || undefined,
+            commitMsg: undefined,
             prNumber: pr.number,
         });
     }
