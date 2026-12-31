@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseConfigDocument } from "../config.js";
 import { doctor } from "./doctor.js";
-import { applyVersionPatterns, planSummary, writeOutputs } from "./files.js";
+import {
+    applyVersionPatterns,
+    planSummary,
+    validateVersionPatterns,
+    writeOutputs,
+} from "./files.js";
 import type { ReleasePlan } from "./plan.js";
 
 const plan: ReleasePlan = {
@@ -120,6 +125,55 @@ files:
         expect(applyVersionPatterns(files, "2.0.0+rc.1")).toEqual([path]);
         expect(readFileSync(path, "utf8")).toBe("version: 2.0.0+rc.1\n");
     });
+
+    it("rejects a version pattern that aliases a managed output", () => {
+        const alias = join(dir, "docs", "..", "CHANGELOG.md");
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    changelog_file: ${join(dir, "CHANGELOG.md")}
+    version_patterns:
+        - path: ${alias}
+          mode: literal
+          pattern: "1.0.0"
+`);
+        expect(() => applyVersionPatterns(files, "1.3.0")).toThrow(
+            `version_patterns path '${alias}' overlaps a managed output`,
+        );
+    });
+});
+
+describe("validateVersionPatterns", () => {
+    it("detects relative aliases of a managed output", () => {
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    changelog_file: ./CHANGELOG.md
+    version_patterns:
+        - path: docs/../CHANGELOG.md
+          mode: literal
+          pattern: "1.0.0"
+`);
+        expect(validateVersionPatterns(files)).toContain(
+            "version_patterns path 'docs/../CHANGELOG.md' overlaps a managed output",
+        );
+    });
+
+    it("reports duplicate managed outputs after resolution", () => {
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    decision_trace_file: ./trace.json
+    changelog_file: docs/../trace.json
+`);
+        expect(validateVersionPatterns(files)).toEqual(["managed outputs must be distinct"]);
+    });
 });
 
 describe("writeOutputs", () => {
@@ -143,6 +197,48 @@ files: {}
         expect(writeOutputs(files, plan)).toEqual([trace, changelog]);
         expect(readFileSync(changelog, "utf8")).toBe(first);
         expect(JSON.parse(readFileSync(trace, "utf8"))).toEqual(planSummary(plan));
+    });
+
+    it("handles a BOM and CRLF changelog heading without duplicating on re-write", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "\uFEFF# Changelog\r\n\r\n## 1.2.3\r\n\r\nOld notes\r\n", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        writeOutputs(files, plan);
+        const first = readFileSync(changelog, "utf8");
+        expect(first.startsWith("\uFEFF# Changelog\r\n")).toBe(true);
+        expect(first).toContain("## 1.3.0\r\n\r\n## Add feature (#42)\r\n");
+        expect(first.split("## 1.3.0")).toHaveLength(2);
+        writeOutputs(files, plan);
+        expect(readFileSync(changelog, "utf8")).toBe(first);
+    });
+
+    it("does not duplicate an existing CRLF entry in a BOM changelog", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        const content = "\uFEFF# Changelog\r\n\r\n## 1.3.0\r\n\r\n## Add feature (#42)\r\n";
+        writeFileSync(changelog, content, "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        writeOutputs(files, plan);
+        expect(readFileSync(changelog, "utf8")).toBe(content);
     });
 
     it("reports non-ENOENT changelog read errors with path context", () => {

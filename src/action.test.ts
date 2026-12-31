@@ -51,6 +51,9 @@ const loadConfig = vi.fn(
     }),
 );
 
+const { execFileSync } = vi.hoisted(() => ({ execFileSync: vi.fn() }));
+
+vi.mock("node:child_process", () => ({ execFileSync }));
 vi.mock("./adapters/gh.js", () => ({ createGhAdapter }));
 vi.mock("./config.js", () => ({ loadConfig }));
 vi.mock("./core/apply.js", () => ({ applyRelease, checkPr, formatPlan: () => "" }));
@@ -78,6 +81,7 @@ beforeEach(() => {
     process.env.GITHUB_EVENT_NAME = "push";
     applyRelease.mockClear();
     checkPr.mockClear();
+    execFileSync.mockReset();
     createGhAdapter.mockClear();
     loadConfig.mockClear();
 });
@@ -96,11 +100,16 @@ afterEach(() => {
 });
 
 /** Import action.ts fresh so its top-level main() runs against the current env. */
-async function runAction(event: Record<string, unknown> = { ref: "refs/heads/main" }) {
+async function runAction(
+    event: Record<string, unknown> = { ref: "refs/heads/main" },
+    options: { omitPr?: boolean } = {},
+) {
     const eventFile = join(dir, "event.json");
     writeFileSync(eventFile, JSON.stringify(event), "utf8");
     process.env.GITHUB_EVENT_PATH = eventFile;
-    process.env.INPUT_PR = "42";
+    if (!options.omitPr) {
+        process.env.INPUT_PR = "42";
+    }
     await import("./action.js");
     // main() is async; allow its microtasks to settle before asserting.
     await new Promise((resolve) => setImmediate(resolve));
@@ -126,6 +135,20 @@ describe("action bool inputs", () => {
             expect.anything(),
             42,
             expect.objectContaining({ dry_run: false }),
+        );
+    });
+
+    it.each([
+        ["TRUE", true],
+        ["False", false],
+    ])('treats INPUT_DRY_RUN="%s" as %s (case-insensitive)', async (value, expected) => {
+        process.env.INPUT_DRY_RUN = value;
+        await runAction();
+        expect(applyRelease).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            42,
+            expect.objectContaining({ dry_run: expected }),
         );
     });
 
@@ -212,4 +235,25 @@ describe("action bool inputs", () => {
             }
         },
     );
+});
+
+describe("action workflow_dispatch PR resolution", () => {
+    it("finds the merged PR by SHA when no PR is given explicitly or by the event", async () => {
+        process.env.GITHUB_EVENT_NAME = "workflow_dispatch";
+        execFileSync.mockImplementation((command: string) =>
+            command === "git" ? "abc123sha\n" : "99\n",
+        );
+        await runAction({ ref: "refs/heads/main" }, { omitPr: true });
+        expect(execFileSync).toHaveBeenCalledWith(
+            "gh",
+            expect.arrayContaining(["pr", "list", "--search", "abc123sha"]),
+            expect.anything(),
+        );
+        expect(applyRelease).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            99,
+            expect.anything(),
+        );
+    });
 });

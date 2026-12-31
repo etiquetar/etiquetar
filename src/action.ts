@@ -15,10 +15,11 @@ function boolInput(name: string): boolean | undefined {
     if (value === undefined) {
         return undefined;
     }
-    if (value === "true") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") {
         return true;
     }
-    if (value === "false") {
+    if (normalized === "false") {
         return false;
     }
     throw new Error(`invalid INPUT_${name} '${value}'; expected 'true' or 'false'`);
@@ -114,7 +115,12 @@ function resolvePrNumber(
     if (fromEvent > 0) {
         return fromEvent;
     }
-    if ((name === "push" || name === "") && event.ref === "refs/heads/main") {
+    // workflow_dispatch is a release event without a PR payload; fall back
+    // to the merged PR for HEAD, as push to main does.
+    if (
+        name === "workflow_dispatch" ||
+        ((name === "push" || name === "") && event.ref === "refs/heads/main")
+    ) {
         return findMergedPrBySha();
     }
     return 0;

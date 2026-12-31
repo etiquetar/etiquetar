@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { WorkflowConfig } from "../config.js";
 import type { ReleasePlan } from "./plan.js";
 
@@ -12,8 +12,12 @@ function expand(template: string, version: string): string {
     return template.replaceAll("{version}", version);
 }
 
+function escapeRegExp(value: string): string {
+    return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function expandRegexp(template: string, version: string): string {
-    return expand(template, version.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return expand(template, escapeRegExp(version));
 }
 
 /** Paths owned by writeOutputs, which version_patterns must not touch. */
@@ -25,10 +29,13 @@ export function managedOutputs(files: WorkflowConfig["files"]): string[] {
 
 /** Return errors for version_patterns that overlap managed outputs or have invalid flags. */
 export function validateVersionPatterns(files: WorkflowConfig["files"]): string[] {
-    const managed = managedOutputs(files);
+    const resolvedManaged = managedOutputs(files).map((path) => resolve(path));
     const errors: string[] = [];
+    if (new Set(resolvedManaged).size !== resolvedManaged.length) {
+        errors.push("managed outputs must be distinct");
+    }
     for (const pattern of files.version_patterns) {
-        if (managed.includes(pattern.path)) {
+        if (resolvedManaged.includes(resolve(pattern.path))) {
             errors.push(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
         if (pattern.mode === "regexp") {
@@ -65,12 +72,12 @@ export function planSummary(plan: ReleasePlan): Record<string, unknown> {
 
 /** Apply configured version patterns to workspace files. Returns changed paths. */
 export function applyVersionPatterns(files: WorkflowConfig["files"], version: string): string[] {
-    const managed = managedOutputs(files);
+    const managed = new Set(managedOutputs(files).map((path) => resolve(path)));
     const changed: string[] = [];
     const staged = new Map<string, string>();
 
     for (const pattern of files.version_patterns) {
-        if (managed.includes(pattern.path)) {
+        if (managed.has(resolve(pattern.path))) {
             throw new Error(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
         const source = staged.get(pattern.path) ?? readFileSync(pattern.path, "utf8");
@@ -132,14 +139,23 @@ function readChangelog(path: string): string {
 
 /** Insert a version entry once, right after the `# Changelog` heading if present. */
 function prependChangelogEntry(previous: string, version: string, notes: string): string {
-    const entry = `## ${version}\n\n${notes}\n`;
-    if (previous.includes(`## ${version}\n`)) {
+    const bom = previous.startsWith("\uFEFF") ? "\uFEFF" : "";
+    const body = bom ? previous.slice(bom.length) : previous;
+    const eol = body.includes("\r\n") ? "\r\n" : "\n";
+    const existing = new RegExp(`^## ${escapeRegExp(version)}(?:\\r?\\n|$)`, "m");
+    if (existing.test(body)) {
         return previous;
     }
-    const heading = /^# Changelog\s*\n/;
-    return heading.test(previous)
-        ? previous.replace(heading, (match) => `${match}\n${entry}\n`)
-        : `${entry}\n${previous}`;
+    const normalizedNotes = notes
+        .replace(/\r\n|\r/g, "\n")
+        .split("\n")
+        .join(eol);
+    const entry = `## ${version}${eol}${eol}${normalizedNotes}${eol}`;
+    const heading = /^# Changelog[ \t]*(?:\r\n|\n)/;
+    if (heading.test(body)) {
+        return bom + body.replace(heading, (match) => `${match}${eol}${entry}${eol}`);
+    }
+    return `${bom}${entry}${eol}${body}`;
 }
 
 /** Write optional trace, notes and changelog files; return their paths. */
