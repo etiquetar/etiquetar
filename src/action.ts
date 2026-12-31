@@ -1,0 +1,63 @@
+import { appendFileSync, readFileSync } from "node:fs";
+import { createGhAdapter } from "./adapters/gh.js";
+import { loadConfig } from "./config.js";
+import { applyRelease, checkPr, formatPlan } from "./core/apply.js";
+
+function input(name: string): string | undefined {
+    return process.env[`INPUT_${name.toUpperCase().replaceAll(" ", "_")}`] || undefined;
+}
+
+function output(name: string, value: string): void {
+    const file = process.env.GITHUB_OUTPUT;
+    if (!file) {
+        return;
+    }
+    const delimiter = `EOF_${Math.random().toString(36).slice(2)}`;
+    appendFileSync(file, `${name}<<${delimiter}\n${value}\n${delimiter}\n`, "utf8");
+}
+
+async function main(): Promise<void> {
+    const config = loadConfig(input("config") ?? "docs/etiquetar.yml");
+    const adapter = createGhAdapter();
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    const event = eventPath
+        ? (JSON.parse(readFileSync(eventPath, "utf8")) as Record<string, unknown>)
+        : {};
+    const pr = event.pull_request as Record<string, unknown> | undefined;
+    const prNumber = Number(pr?.number ?? event.number ?? 0);
+    const action = String(event.action ?? "apply");
+    const doctorFlag = input("doctor") === "true";
+    const dryRun = input("dry_run") ? input("dry_run") === "true" : undefined;
+    const prComment = input("pr_comment") ? input("pr_comment") === "true" : undefined;
+
+    if (action === "closed" && pr?.merged === true) {
+        const result = await applyRelease(config, adapter, prNumber, {
+            doctor: doctorFlag,
+            dry_run: dryRun,
+        });
+        if (result.plan) {
+            output("version", result.plan.version);
+            output("tag", result.plan.tag);
+            output("change", JSON.stringify(result.plan.change));
+            output("released", String(result.plan.released && !result.skipped));
+            process.stdout.write(`${formatPlan(result.plan)}\n`);
+        }
+        return;
+    }
+
+    const result = await checkPr(config, adapter, prNumber, {
+        doctor: doctorFlag,
+        prComment,
+    });
+    for (const diagnostic of result.diagnostics) {
+        process.stdout.write(`${diagnostic.level}: ${diagnostic.message}\n`);
+    }
+    if (doctorFlag && result.diagnostics.some((d) => d.level === "error")) {
+        process.exitCode = 1;
+    }
+}
+
+main().catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+});

@@ -1,0 +1,107 @@
+import { packDist, runDistCommands } from "../adapters/gh.js";
+import type { Config } from "../config.js";
+import { doctor } from "./doctor.js";
+import { applyVersionPatterns, prCommentBody, writeOutputs } from "./files.js";
+import { collectIssues, planRelease, type ReleasePlan, type Signals } from "./plan.js";
+import type { PlatformAdapter } from "./types.js";
+
+export interface ApplyResult {
+    plan?: ReleasePlan;
+    diagnostics: ReturnType<typeof doctor>;
+    skipped: boolean;
+}
+
+/** Read-only diagnostics for an open PR; posts the generic checklist comment. */
+export async function checkPr(
+    config: Config,
+    adapter: PlatformAdapter,
+    prNumber: number,
+    options: { doctor?: boolean; prComment?: boolean } = {},
+): Promise<ApplyResult> {
+    const diagnostics = doctor(config);
+    if (options.doctor && diagnostics.some((d) => d.level === "error")) {
+        return { diagnostics, skipped: true };
+    }
+    if (options.prComment ?? config.workflow.publish.pr_comment) {
+        await adapter.postPrComment(
+            prNumber,
+            config.workflow.publish.pr_comment_marker,
+            prCommentBody(config.workflow.publish.pr_comment_marker, config.workflow),
+        );
+    }
+    return { diagnostics, skipped: false };
+}
+
+/** Full release flow for a merged PR. */
+export async function applyRelease(
+    config: Config,
+    adapter: PlatformAdapter,
+    prNumber: number,
+    overrides: { dry_run?: boolean; doctor?: boolean } = {},
+): Promise<ApplyResult> {
+    const diagnostics = doctor(config);
+    if (overrides.doctor && diagnostics.some((d) => d.level === "error")) {
+        return { diagnostics, skipped: true };
+    }
+
+    const pr = await adapter.getPullRequest(prNumber);
+    const issues = await collectIssues(pr, (number) => adapter.getIssue(number));
+    const signals: Signals = { pr, issues };
+
+    const prefix = config.workflow.policies.tag_prefix;
+    const latest = await adapter.getLatestTag(prefix);
+    const current = latest ? latest.name.slice(prefix.length) : "0.0.0";
+    const plan = planRelease(config, signals, current);
+    const { files, dist, publish } = config.workflow;
+    const dryRun = overrides.dry_run ?? publish.dry_run;
+
+    const trace = writeOutputs(files, plan);
+    if (dryRun || !plan.released) {
+        return { plan, diagnostics, skipped: dryRun };
+    }
+
+    const changed = applyVersionPatterns(files, plan.version);
+    const toCommit = new Set([...changed, ...trace]);
+    if (files.commit_changes && toCommit.size > 0) {
+        await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
+    }
+
+    if (dist.command) {
+        runDistCommands(dist.command);
+    }
+    const assets: string[] = [];
+    if (dist.dir) {
+        assets.push(packDist(dist.dir, plan.version));
+    }
+
+    const sha = await adapter.getHeadSha();
+    if (publish.create_tag) {
+        await adapter.createTag(plan.tag, sha);
+    }
+    if (publish.create_release && publish.create_tag) {
+        await adapter.createRelease({
+            tag: plan.tag,
+            name: plan.tag,
+            notes: plan.notes,
+            assets,
+        });
+    }
+    return { plan, diagnostics, skipped: false };
+}
+
+/** Helper exposed for local tooling: prints the version decision as JSON. */
+export function formatPlan(plan: ReleasePlan): string {
+    return JSON.stringify(
+        {
+            current: plan.current,
+            version: plan.version,
+            tag: plan.tag,
+            change: plan.change,
+            sources: plan.sources,
+            labels: plan.labels,
+            released: plan.released,
+        },
+        null,
+        4,
+    );
+}

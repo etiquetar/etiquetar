@@ -1,0 +1,37 @@
+name: "Etiquetar"
+description: "Label-based versioning, files, tag and release automation."
+author: "etiquetar"
+
+inputs:
+    config:
+        description: "Path to the YAML configuration file (default: docs/etiquetar.yml)."
+        required: false
+        default: docs/etiquetar.yml
+    doctor:
+        description: "Run read-only diagnostics without writing anything."
+        required: false
+        default: "false"
+    dry_run:
+        description: "Compute the plan without writing files, building, tagging or releasing."
+        required: false
+    pr_comment:
+        description: "Override workflow.publish.pr_comment."
+        required: false
+
+outputs:
+    version:
+        description: "Planned version without tag prefix."
+        value: ${{ steps.etiquetar.outputs.version }}
+    tag:
+        description: "Planned git tag, including tag_prefix."
+        value: ${{ steps.etiquetar.outputs.tag }}
+    change:
+        description: "Resolved change as JSON ({ bump } or { format })."
+        value: ${{ steps.etiquetar.outputs.change }}
+    released:
+        description: "Whether a tag and release were created."
+        value: ${{ steps.etiquetar.outputs.released }}
+
+runs:
+    using: "node20"
+    main: "dist/action.mjs"
