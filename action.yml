@@ -11,12 +11,15 @@ inputs:
         required: false
         default: docs/etiquetar.yml
     doctor:
-        description: "Fail when doctor reports error diagnostics (does not prevent writes)."
+        description: "Run read-only diagnostics and fail (without writing) when doctor reports error diagnostics; releaseInvariantBroken also blocks writes."
         required: false
         default: "false"
     pr:
         description: "Pull request number (default: resolved from the GitHub event)."
         required: false
+    # dry_run and pr_comment intentionally have no default so that
+    # workflow.publish.dry_run / workflow.publish.pr_comment from the YAML
+    # config are inherited when the input is unset.
     dry_run:
         description: "Compute the plan without writing files, building, tagging or releasing."
         required: false
