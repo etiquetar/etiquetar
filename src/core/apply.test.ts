@@ -39,7 +39,11 @@ function mockAdapter(labels: string[] = ["feature"], skipAuthorized = false) {
             merged: true,
             closesIssues: [] as number[],
         })),
-        getIssue: vi.fn(async (number: number) => ({ number, title: "Issue", labels: [] })),
+        getIssue: vi.fn(async (number: number) => ({
+            number,
+            title: "Issue",
+            labels: [] as string[],
+        })),
         getLatestTag: vi.fn(async () => ({ name: "v1.2.3", sha: "abc" })),
         getHeadSha: vi.fn(async () => "def"),
         isSkipAuthorized: vi.fn(async () => skipAuthorized),
