@@ -69,7 +69,8 @@ describe("parseJsonLines", () => {
     });
 
     it("keeps escaped newlines inside JSON strings intact", () => {
-        const output = `${JSON.stringify({ id: 1, body: "line one\\nline two" })}\n${JSON.stringify({ id: 2, body: "plain" })}`;
+        const first = JSON.stringify({ id: 1, body: "line one\\nline two" });
+        const output = `${first}\n${JSON.stringify({ id: 2, body: "plain" })}`;
         expect(parseJsonLines(output)).toEqual([
             { id: 1, body: "line one\nline two" },
             { id: 2, body: "plain" },
