@@ -8,6 +8,7 @@ describe("parseArgs", () => {
             configPath: "docs/etiquetar.yml",
             pr: 0,
             yes: false,
+            comment: false,
         });
     });
 
@@ -17,6 +18,7 @@ describe("parseArgs", () => {
             configPath: "custom.yml",
             pr: 7,
             yes: false,
+            comment: false,
         });
     });
 
@@ -26,6 +28,7 @@ describe("parseArgs", () => {
             configPath: "docs/etiquetar.yml",
             pr: 7,
             yes: true,
+            comment: false,
         });
     });
 
@@ -40,6 +43,24 @@ describe("parseArgs", () => {
             "--yes is only allowed for 'apply'",
         );
         expect(() => parseArgs(["doctor", "--yes"])).toThrow("--yes is only allowed for 'apply'");
+    });
+
+    it("parses check with --pr and an optional --comment", () => {
+        expect(parseArgs(["check", "--pr", "9", "--comment"])).toEqual({
+            command: "check",
+            configPath: "docs/etiquetar.yml",
+            pr: 9,
+            yes: false,
+            comment: true,
+        });
+        expect(parseArgs(["check", "--pr", "9"]).comment).toBe(false);
+    });
+
+    it("rejects --comment for non-check commands and check without --pr", () => {
+        expect(() => parseArgs(["plan", "--pr", "7", "--comment"])).toThrow(
+            "--comment is only allowed for 'check'",
+        );
+        expect(() => parseArgs(["check"])).toThrow("--pr <number> is required");
     });
 
     it("requires a positive --pr for plan and apply", () => {

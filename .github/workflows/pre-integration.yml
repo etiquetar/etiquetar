@@ -1,23 +1,24 @@
 name: Pre-integration
 
-# Read-only gate: validates the etiquetar configuration with `doctor`. It never
-# writes files, tags or releases, and needs no write token. It runs on pull
-# requests and on demand so configuration problems surface before merge.
+# Read-only gate on pull requests. The check validates the etiquetar config and
+# fails on errors. The checklist comment is posted only for pull requests from
+# this repository: GITHUB_TOKEN is read-only for forks, so those runs skip it.
+# No tags, releases or commits are created here.
 
 on:
     pull_request:
         types: [opened, synchronize, reopened]
-    workflow_dispatch:
 
 concurrency:
-    group: pre-integration-${{ github.event.pull_request.number || github.ref }}
+    group: pre-integration-${{ github.event.pull_request.number }}
     cancel-in-progress: true
 
 permissions:
     contents: read
+    pull-requests: write
 
 jobs:
-    doctor:
+    check:
         runs-on: ubuntu-latest
         steps:
             - name: Checkout
@@ -37,5 +38,15 @@ jobs:
             - name: Build
               run: npm run build
 
-            - name: Doctor (read-only)
-              run: node dist/cli.mjs doctor --config .github/etiquetar.yml
+            - name: Check configuration and PR checklist
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR_NUMBER: ${{ github.event.pull_request.number }}
+                  SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+              run: |
+                  set -euo pipefail
+                  args=(check --pr "$PR_NUMBER" --config .github/etiquetar.yml)
+                  if [ "$SAME_REPO" = "true" ]; then
+                    args+=(--comment)
+                  fi
+                  node dist/cli.mjs "${args[@]}"
