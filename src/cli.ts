@@ -2,7 +2,7 @@
 import { createGhAdapter } from "./adapters/gh.js";
 import { loadConfig } from "./config.js";
 import { applyRelease, formatPlan } from "./core/apply.js";
-import { doctor, type Diagnostic } from "./core/doctor.js";
+import { type Diagnostic, doctor } from "./core/doctor.js";
 
 type Command = "doctor" | "plan" | "apply";
 
