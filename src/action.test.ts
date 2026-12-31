@@ -129,6 +129,20 @@ describe("action bool inputs", () => {
         );
     });
 
+    it.each([
+        ["TRUE", true],
+        ["False", false],
+    ])('treats INPUT_DRY_RUN="%s" as %s (case-insensitive)', async (value, expected) => {
+        process.env.INPUT_DRY_RUN = value;
+        await runAction();
+        expect(applyRelease).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            42,
+            expect.objectContaining({ dry_run: expected }),
+        );
+    });
+
     it("leaves unset bool inputs undefined so config defaults apply", async () => {
         await runAction();
         expect(applyRelease).toHaveBeenCalledWith(

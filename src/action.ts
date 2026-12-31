@@ -15,10 +15,11 @@ function boolInput(name: string): boolean | undefined {
     if (value === undefined) {
         return undefined;
     }
-    if (value === "true") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") {
         return true;
     }
-    if (value === "false") {
+    if (normalized === "false") {
         return false;
     }
     throw new Error(`invalid INPUT_${name} '${value}'; expected 'true' or 'false'`);
