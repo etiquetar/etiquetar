@@ -47,6 +47,18 @@ function pr(labels: string[]): PullRequest {
     };
 }
 
+function catchVersionError(run: () => unknown): VersionChangeError {
+    try {
+        run();
+    } catch (error) {
+        if (error instanceof VersionChangeError) {
+            return error;
+        }
+        throw error;
+    }
+    throw new Error("expected VersionChangeError");
+}
+
 describe("decideChange", () => {
     it("picks a single impact label", () => {
         expect(decideChange(config, { pr: pr(["breaking"]), issues: [] }, false)).toEqual({
@@ -71,6 +83,15 @@ describe("decideChange", () => {
         expect(() =>
             decideChange(config, { pr: pr(["fix", "feature", "breaking"]), issues: [] }, false),
         ).toThrow(/source 'pr': fix, feature, breaking/);
+        expect(
+            catchVersionError(() =>
+                decideChange(config, { pr: pr(["fix", "feature", "breaking"]), issues: [] }, false),
+            ).reason,
+        ).toBe("ambiguous");
+    });
+
+    it("defaults VersionChangeError reason to missing", () => {
+        expect(new VersionChangeError("no decision").reason).toBe("missing");
     });
 
     it("fails without a label and without an authorized bypass", () => {
@@ -80,6 +101,10 @@ describe("decideChange", () => {
         expect(() =>
             decideChange(config, { pr: pr([DEFAULT_SKIP_LABEL]), issues: [] }, false),
         ).toThrow(VersionChangeError);
+        expect(
+            catchVersionError(() => decideChange(config, { pr: pr(["chore"]), issues: [] }, false))
+                .reason,
+        ).toBe("missing");
     });
 
     it("skips when the owner/maintainer applied the configured skip label", () => {
@@ -109,6 +134,11 @@ version: {}
         expect(() =>
             decideChange(config, { pr: pr(["release:rc", "breaking"]), issues: [] }, false),
         ).toThrow(/ambiguous version labels in source 'pr': breaking, release:rc/);
+        expect(
+            catchVersionError(() =>
+                decideChange(config, { pr: pr(["release:rc", "breaking"]), issues: [] }, false),
+            ).reason,
+        ).toBe("ambiguous");
     });
 
     it("rejects multiple format labels in the same source", () => {
@@ -133,6 +163,38 @@ version:
                 false,
             ),
         ).toThrow(/ambiguous version labels in source 'pr': release:rc, release:beta/);
+        expect(
+            catchVersionError(() =>
+                decideChange(
+                    multipleFormats,
+                    { pr: pr(["release:beta", "release:rc"]), issues: [] },
+                    false,
+                ),
+            ).reason,
+        ).toBe("ambiguous");
+    });
+
+    it("rejects two formats sharing the same label value as ambiguous", () => {
+        const duplicateFormatLabels = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: patch, labels: { rc: release:shared, beta: release:shared } }
+    policies: { sources: [pr], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version:
+    format: "{major}.{minor}.{patch}"
+    formats:
+        rc: "{version}-rc.{code}"
+        beta: "{version}-beta.{code}"
+`);
+        const error = catchVersionError(() =>
+            decideChange(duplicateFormatLabels, { pr: pr(["release:shared"]), issues: [] }, false),
+        );
+        expect(error.reason).toBe("ambiguous");
+        expect(error.message).toContain("source 'pr'");
+        expect(error.message).toContain("release:shared");
     });
 
     it("deduplicates repeated identical labels case-insensitively", () => {
@@ -214,6 +276,18 @@ version:
                 false,
             ),
         ).toThrow(/ambiguous version labels in source 'issues': fix, feature/);
+        expect(
+            catchVersionError(() =>
+                decideChange(
+                    minorOnly,
+                    {
+                        pr: pr(["feature"]),
+                        issues: [{ number: 7, title: "Issue", labels: ["fix", "feature"] }],
+                    },
+                    false,
+                ),
+            ).reason,
+        ).toBe("ambiguous");
     });
 
     it("does not allow an authorized skip label to bypass ambiguity", () => {
@@ -224,6 +298,15 @@ version:
                 true,
             ),
         ).toThrow(VersionChangeError);
+        expect(
+            catchVersionError(() =>
+                decideChange(
+                    config,
+                    { pr: pr(["fix", "feature", DEFAULT_SKIP_LABEL]), issues: [] },
+                    true,
+                ),
+            ).reason,
+        ).toBe("ambiguous");
     });
 
     it("respects policies.sources priority over label magnitude", () => {
@@ -274,9 +357,161 @@ version:
         expect(() =>
             decideChange(minorOnly, { pr: pr(["release:rc"]), issues: [] }, false),
         ).toThrow(VersionChangeError);
+        const patchError = catchVersionError(() =>
+            decideChange(minorOnly, { pr: pr(["fix"]), issues: [] }, false),
+        );
+        expect(patchError.reason).toBe("below-minimum");
+        expect(patchError.message).toContain("source 'pr'");
+        expect(patchError.message).toContain("fix");
+        expect(patchError.message).toContain("minor");
+        const formatError = catchVersionError(() =>
+            decideChange(minorOnly, { pr: pr(["release:rc"]), issues: [] }, false),
+        );
+        expect(formatError.reason).toBe("below-minimum");
+        expect(formatError.message).toContain("source 'pr'");
+        expect(formatError.message).toContain("release:rc");
+        expect(formatError.message).toContain("minor");
         expect(decideChange(minorOnly, { pr: pr(["feature"]), issues: [] }, false)).toMatchObject({
             change: { bump: "minor" },
         });
+    });
+
+    it("throws below-minimum in the first deciding source without falling through", () => {
+        const minorOnly = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: minor, labels: { rc: release:rc } }
+    policies: { sources: [issues, pr], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version:
+    format: "{major}.{minor}.{patch}"
+    formats:
+        rc: "{version}-rc.{code}"
+`);
+        const impactError = catchVersionError(() =>
+            decideChange(
+                minorOnly,
+                {
+                    pr: pr(["feature"]),
+                    issues: [{ number: 7, title: "Issue", labels: ["fix"] }],
+                },
+                false,
+            ),
+        );
+        expect(impactError.reason).toBe("below-minimum");
+        expect(impactError.message).toContain("source 'issues'");
+        expect(impactError.message).toContain("fix");
+        expect(impactError.message).toContain("minor");
+        const formatError = catchVersionError(() =>
+            decideChange(
+                minorOnly,
+                {
+                    pr: pr(["feature"]),
+                    issues: [{ number: 7, title: "Issue", labels: ["release:rc"] }],
+                },
+                false,
+            ),
+        );
+        expect(formatError.reason).toBe("below-minimum");
+        expect(formatError.message).toContain("source 'issues'");
+        expect(formatError.message).toContain("release:rc");
+        expect(formatError.message).toContain("minor");
+    });
+
+    it("continues past an empty source with no decision label", () => {
+        const issuesFirst = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: patch, labels: {} }
+    policies: { sources: [issues, pr], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version: { format: "{major}.{minor}.{patch}" }
+`);
+        expect(decideChange(issuesFirst, { pr: pr(["fix"]), issues: [] }, false)).toMatchObject({
+            change: { bump: "patch" },
+            sources: ["pr"],
+        });
+        expect(
+            decideChange(
+                issuesFirst,
+                {
+                    pr: pr(["feature"]),
+                    issues: [{ number: 7, title: "Issue", labels: ["chore"] }],
+                },
+                false,
+            ),
+        ).toMatchObject({ change: { bump: "minor" }, sources: ["pr"] });
+    });
+
+    it("does not release impact-only labels when release_at is null", () => {
+        const nullReleaseAt = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: null, labels: { rc: release:rc } }
+    policies: { sources: [issues, pr], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version:
+    format: "{major}.{minor}.{patch}"
+    formats:
+        rc: "{version}-rc.{code}"
+`);
+        for (const label of ["fix", "feature", "breaking"]) {
+            const error = catchVersionError(() =>
+                decideChange(nullReleaseAt, { pr: pr([label]), issues: [] }, false),
+            );
+            expect(error.reason).toBe("below-minimum");
+            expect(error.message).toContain("source 'pr'");
+            expect(error.message).toContain(label);
+            expect(error.message).toContain("null");
+            expect(error.message).toContain("only release format labels authorize a release");
+        }
+        expect(
+            decideChange(nullReleaseAt, { pr: pr(["release:rc"]), issues: [] }, false),
+        ).toMatchObject({ change: { format: "rc" }, sources: ["pr"] });
+        const fallthroughError = catchVersionError(() =>
+            decideChange(
+                nullReleaseAt,
+                {
+                    pr: pr(["release:rc"]),
+                    issues: [{ number: 7, title: "Issue", labels: ["breaking"] }],
+                },
+                false,
+            ),
+        );
+        expect(fallthroughError.reason).toBe("below-minimum");
+        expect(fallthroughError.message).toContain("source 'issues'");
+        expect(fallthroughError.message).toContain("breaking");
+        const ambiguousError = catchVersionError(() =>
+            decideChange(nullReleaseAt, { pr: pr(["breaking", "release:rc"]), issues: [] }, false),
+        );
+        expect(ambiguousError.reason).toBe("ambiguous");
+    });
+
+    it("does not allow an authorized skip label to bypass below-minimum", () => {
+        const minorOnly = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: minor, labels: { rc: release:rc } }
+    policies: { sources: [pr], tag_prefix: v }
+    files: { version_patterns: [] }
+    dist: { command: null, dir: null }
+    publish: { create_tag: true, create_release: true }
+version:
+    format: "{major}.{minor}.{patch}"
+    formats:
+        rc: "{version}-rc.{code}"
+`);
+        expect(
+            catchVersionError(() =>
+                decideChange(minorOnly, { pr: pr(["fix", DEFAULT_SKIP_LABEL]), issues: [] }, true),
+            ).reason,
+        ).toBe("below-minimum");
     });
 });
 

@@ -67,13 +67,16 @@ export function planSummary(plan: ReleasePlan): Record<string, unknown> {
 export function applyVersionPatterns(files: WorkflowConfig["files"], version: string): string[] {
     const managed = managedOutputs(files);
     const changed: string[] = [];
+    const staged = new Map<string, string>();
 
     for (const pattern of files.version_patterns) {
         if (managed.includes(pattern.path)) {
             throw new Error(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
-        const source = readFileSync(pattern.path, "utf8");
-        const replacement = expand(pattern.replacement ?? pattern.pattern, version);
+        const source = staged.get(pattern.path) ?? readFileSync(pattern.path, "utf8");
+        const template =
+            pattern.replacement ?? (pattern.mode === "literal" ? "{version}" : pattern.pattern);
+        const replacement = expand(template, version);
         let result: string;
         let matches = 0;
 
@@ -104,9 +107,13 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
             );
         }
         if (result !== source) {
-            writeFileSync(pattern.path, result, "utf8");
+            staged.set(pattern.path, result);
             changed.push(pattern.path);
         }
+    }
+
+    for (const [path, content] of staged) {
+        writeFileSync(path, content, "utf8");
     }
     return changed;
 }
@@ -114,8 +121,12 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
 function readChangelog(path: string): string {
     try {
         return readFileSync(path, "utf8");
-    } catch {
-        return "# Changelog\n";
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return "# Changelog\n";
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`failed to read changelog '${path}': ${message}`, { cause: error });
     }
 }
 

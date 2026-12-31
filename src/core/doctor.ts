@@ -31,6 +31,47 @@ export function doctor(config: Config): Diagnostic[] {
         }
     }
 
+    const impactLabels: Array<[string, string]> = [
+        ["major", label.major],
+        ["minor", label.minor],
+        ["patch", label.patch],
+    ];
+    for (let i = 0; i < impactLabels.length; i++) {
+        for (let j = i + 1; j < impactLabels.length; j++) {
+            const [firstKind, firstValue] = impactLabels[i];
+            const [secondKind, secondValue] = impactLabels[j];
+            if (firstValue.toLowerCase() === secondValue.toLowerCase()) {
+                issues.push({
+                    level: "error",
+                    message: `duplicate impact label '${firstValue}' ('${firstKind}') collides with '${secondValue}' ('${secondKind}')`,
+                });
+            }
+        }
+    }
+    const releaseLabelEntries = Object.entries(release.labels);
+    for (const [impactKind, impactValue] of impactLabels) {
+        for (const [format, releaseValue] of releaseLabelEntries) {
+            if (impactValue.toLowerCase() === releaseValue.toLowerCase()) {
+                issues.push({
+                    level: "error",
+                    message: `impact label '${impactValue}' ('${impactKind}') collides with release label '${releaseValue}' for format '${format}'`,
+                });
+            }
+        }
+    }
+    for (let i = 0; i < releaseLabelEntries.length; i++) {
+        for (let j = i + 1; j < releaseLabelEntries.length; j++) {
+            const [firstFormat, firstValue] = releaseLabelEntries[i];
+            const [secondFormat, secondValue] = releaseLabelEntries[j];
+            if (firstValue.toLowerCase() === secondValue.toLowerCase()) {
+                issues.push({
+                    level: "error",
+                    message: `duplicate release label '${firstValue}' for format '${firstFormat}' collides with '${secondValue}' for format '${secondFormat}'`,
+                });
+            }
+        }
+    }
+
     const skipLabel = policies.skip_version_label.toLowerCase();
     const reserved = [label.major, label.minor, label.patch, ...Object.values(release.labels)];
     if (reserved.some((name) => name.toLowerCase() === skipLabel)) {

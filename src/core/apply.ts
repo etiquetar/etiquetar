@@ -106,7 +106,7 @@ export async function applyRelease(
         plan = planRelease(config, signals, current, skipAuthorized);
     } catch (error) {
         if (error instanceof VersionChangeError) {
-            if (!dryRun) {
+            if (!dryRun || error.reason !== "missing") {
                 throw error;
             }
             decisionMissing = true;
@@ -129,21 +129,20 @@ export async function applyRelease(
         };
     }
 
+    const willRelease = publish.create_release && publish.create_tag && !overrides.skipRelease;
+    const effectivePlan: ReleasePlan = { ...plan, released: willRelease };
+
     // Managed outputs follow the same write policy as version patterns: only
     // written when changes are actually committed (never in dry-run).
     const write = files.apply_changes && !dryRun;
     const changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
-    const trace = write ? deps.writeOutputs(files, plan) : [];
+    const trace = write ? deps.writeOutputs(files, effectivePlan) : [];
     if (dryRun) {
-        return { plan, diagnostics, skipped: true, skipReason: "dry-run" };
+        return { plan: effectivePlan, diagnostics, skipped: true, skipReason: "dry-run" };
     }
 
-    const toCommit = new Set([...changed, ...trace]);
-    if (files.apply_changes && toCommit.size > 0) {
-        await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
-    }
-
-    const willRelease = publish.create_release && publish.create_tag && !overrides.skipRelease;
+    // Build and pack dist assets before committing, so a dist failure does not
+    // leave a pushed version-bump commit without its tag/release.
     const assets: string[] = [];
     if (willRelease) {
         if (dist.command) {
@@ -154,12 +153,13 @@ export async function applyRelease(
         }
     }
 
-    // Tag the newly pushed commit when files changed; otherwise reuse the latest tag's SHA.
-    const sha =
-        toCommit.size > 0
-            ? await adapter.getHeadSha()
-            : (latest?.sha ?? (await adapter.getHeadSha()));
+    const toCommit = new Set([...changed, ...trace]);
+    if (files.apply_changes && toCommit.size > 0) {
+        await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
+    }
+
     if (publish.create_tag) {
+        const sha = await adapter.getHeadSha();
         await adapter.createTag(plan.tag, sha);
     }
     if (willRelease) {
@@ -168,9 +168,10 @@ export async function applyRelease(
             name: plan.tag,
             notes: plan.notes,
             assets,
+            prerelease: plan.version.includes("-"),
         });
     }
-    return { plan, diagnostics, skipped: false };
+    return { plan: effectivePlan, diagnostics, skipped: false };
 }
 
 /** Helper exposed for local tooling: prints the version decision as JSON. */

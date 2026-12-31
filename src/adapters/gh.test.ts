@@ -242,6 +242,171 @@ describe("createGhAdapter", () => {
         expect(execFileSync).not.toHaveBeenCalled();
     });
 
+    it("matches label names case-insensitively", async () => {
+        const timeline = JSON.stringify([
+            [
+                {
+                    event: "labeled",
+                    label: { name: "Skip-Version" },
+                    actor: { login: "alice" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"SKIP-VERSION"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        expect(
+            ghCalls().some((args) =>
+                args.some((arg) => arg.includes("/collaborators/alice/permission")),
+            ),
+        ).toBe(true);
+    });
+
+    it("rejects an empty pr comment marker before querying comments", async () => {
+        await expect(createGhAdapter().postPrComment(42, "  \t\n", "new body")).rejects.toThrow(
+            /pr_comment_marker must not be empty/,
+        );
+        expect(spawn).not.toHaveBeenCalled();
+    });
+
+    describe("createRelease", () => {
+        it("creates a stable release with --verify-tag and assets", async () => {
+            ghRespond(() => "");
+
+            await createGhAdapter().createRelease({
+                tag: "v1.2.3",
+                name: "Release 1.2.3",
+                notes: "Release notes",
+                assets: ["dist/a.tar.gz"],
+                prerelease: false,
+            });
+
+            expect(ghCalls()).toEqual([
+                [
+                    "release",
+                    "create",
+                    "v1.2.3",
+                    "--title",
+                    "Release 1.2.3",
+                    "--notes",
+                    "Release notes",
+                    "--verify-tag",
+                    "dist/a.tar.gz",
+                ],
+            ]);
+        });
+
+        it("adds --prerelease when requested", async () => {
+            ghRespond(() => "");
+
+            await createGhAdapter().createRelease({
+                tag: "v1.3.0-rc.1",
+                name: "Release 1.3.0-rc.1",
+                notes: "Release candidate",
+                assets: ["dist/a.tar.gz", "dist/b.tar.gz"],
+                prerelease: true,
+            });
+
+            expect(ghCalls()).toEqual([
+                [
+                    "release",
+                    "create",
+                    "v1.3.0-rc.1",
+                    "--title",
+                    "Release 1.3.0-rc.1",
+                    "--notes",
+                    "Release candidate",
+                    "--verify-tag",
+                    "--prerelease",
+                    "dist/a.tar.gz",
+                    "dist/b.tar.gz",
+                ],
+            ]);
+        });
+    });
+
+    describe("commitFiles", () => {
+        it("commits with the configured git identity", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "Bot";
+                return "";
+            });
+
+            await createGhAdapter().commitFiles(["src/a.ts"], "chore: update");
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                ["commit", "-m", "chore: update", "--", "src/a.ts"],
+                ["push", "origin", "HEAD"],
+            ]);
+        });
+
+        it("falls back to the github-actions identity when git config is unset", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config") throw new Error("not set");
+                return "";
+            });
+
+            await createGhAdapter().commitFiles(["src/a.ts"], "chore: update");
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                [
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
+                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                    "commit",
+                    "-m",
+                    "chore: update",
+                    "--",
+                    "src/a.ts",
+                ],
+                ["push", "origin", "HEAD"],
+            ]);
+            expect(gitCalls().filter((args) => args.includes("commit"))).toHaveLength(1);
+        });
+
+        it("falls back to the github-actions identity when either value is empty", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "";
+                return "";
+            });
+
+            await createGhAdapter().commitFiles(["src/a.ts"], "chore: update");
+
+            const commitCalls = gitCalls().filter((args) => args.includes("commit"));
+            expect(commitCalls).toEqual([
+                [
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
+                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                    "commit",
+                    "-m",
+                    "chore: update",
+                    "--",
+                    "src/a.ts",
+                ],
+            ]);
+        });
+    });
+
     describe("createTag", () => {
         it("creates and pushes a new tag", async () => {
             gitRespond((args) => {

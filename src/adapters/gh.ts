@@ -56,6 +56,14 @@ async function git(args: string[]): Promise<string> {
     }
 }
 
+async function gitConfigValue(key: string): Promise<string> {
+    try {
+        return await git(["config", "--get", key]);
+    } catch {
+        return "";
+    }
+}
+
 function archiveDir(dir: string, name: string): string {
     const out = join(mkdtempSync(join(tmpdir(), "etiquetar-dist-")), `${name}.tar.gz`);
     execFileSync("tar", ["-czf", out, "-C", dir, "."]);
@@ -162,9 +170,10 @@ export function createGhAdapter(): PlatformAdapter {
             } catch {
                 return false;
             }
-            if (
-                !timeline.some((event) => event.event === "labeled" && event.label?.name === label)
-            ) {
+            const target = label.toLowerCase();
+            const matchesLabel = (event: TimelineEvent): boolean =>
+                event.label?.name?.toLowerCase() === target;
+            if (!timeline.some((event) => event.event === "labeled" && matchesLabel(event))) {
                 return false;
             }
             let labels: string[];
@@ -182,12 +191,12 @@ export function createGhAdapter(): PlatformAdapter {
             } catch {
                 return false;
             }
-            if (!labels.includes(label)) {
+            if (!labels.some((name) => name.toLowerCase() === target)) {
                 return false;
             }
             const actors = new Set(
                 timeline
-                    .filter((event) => event.event === "labeled" && event.label?.name === label)
+                    .filter((event) => event.event === "labeled" && matchesLabel(event))
                     .map((event) => event.actor?.login)
                     .filter(
                         (actor): actor is string => actor !== undefined && GITHUB_LOGIN.test(actor),
@@ -220,7 +229,18 @@ export function createGhAdapter(): PlatformAdapter {
             if (!staged) {
                 return;
             }
-            await git(["commit", "-m", message, "--", ...paths]);
+            const identity: string[] = [];
+            const email = await gitConfigValue("user.email");
+            const name = await gitConfigValue("user.name");
+            if (!email || !name) {
+                identity.push(
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
+                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                );
+            }
+            await git([...identity, "commit", "-m", message, "--", ...paths]);
             await git(["push", "origin", "HEAD"]);
         },
 
@@ -252,6 +272,7 @@ export function createGhAdapter(): PlatformAdapter {
             name: string;
             notes: string;
             assets: string[];
+            prerelease: boolean;
         }): Promise<void> {
             const args = [
                 "release",
@@ -261,7 +282,11 @@ export function createGhAdapter(): PlatformAdapter {
                 input.name,
                 "--notes",
                 input.notes,
+                "--verify-tag",
             ];
+            if (input.prerelease) {
+                args.push("--prerelease");
+            }
             for (const asset of input.assets) {
                 args.push(asset);
             }
@@ -269,6 +294,9 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async postPrComment(number: number, marker: string, body: string): Promise<void> {
+            if (marker.trim().length === 0) {
+                throw new Error("pr_comment_marker must not be empty");
+            }
             const json = await gh([
                 "api",
                 `repos/{owner}/{repo}/issues/${number}/comments`,
