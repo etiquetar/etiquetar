@@ -152,9 +152,7 @@ describe("createGhAdapter", () => {
             expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
         }
         expect(
-            calls.some((args) =>
-                args.some((arg) => arg.includes("/collaborators/bob/permission")),
-            ),
+            calls.some((args) => args.some((arg) => arg.includes("/collaborators/bob/permission"))),
         ).toBe(true);
         expect(
             calls.some((args) =>

@@ -182,7 +182,7 @@ export function createGhAdapter(): PlatformAdapter {
                         (event.event === "labeled" || event.event === "unlabeled") &&
                         matchesLabel(event),
                 );
-            if (!lastForLabel || lastForLabel.event !== "labeled") {
+            if (lastForLabel?.event !== "labeled") {
                 return false;
             }
             const actor = lastForLabel.actor?.login;
