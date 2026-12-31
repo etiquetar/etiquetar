@@ -106,24 +106,24 @@ Action inputs have three default layers: defaults set on the action input win;
 `workflow.publish.dry_run` / `workflow.publish.pr_comment` from the YAML config
 (schema defaults `false` / `true`) when unset.
 
-| Input          | Required | Default                                                                 | Description                                                                 |
-| -------------- | -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `config`       | no       | action default `docs/etiquetar.yml`                                     | Path to the YAML configuration file, relative to the consumer workspace.    |
-| `doctor`       | no       | action default `"false"`                                                | Run read-only diagnostics; when `"true"`, error diagnostics fail without writing. |
-| `pr`           | no       | unset; resolved from the GitHub event                                   | Pull request number override; otherwise the event PR, or the merged PR for the push `HEAD`. |
-| `dry_run`      | no       | unset in the action; inherits `workflow.publish.dry_run` (default `false`) | Compute the plan without writing files, building, tagging or releasing.    |
-| `pr_comment`   | no       | unset in the action; inherits `workflow.publish.pr_comment` (default `true`) | Override `workflow.publish.pr_comment` for the PR check/comment path.      |
-| `skip_release` | no       | action default `"false"`                                                | Apply files and tag (when enabled) but leave the GitHub Release to the caller. |
-| `github_token` | no       | action default `${{ github.token }}`                                    | Token used by gh/git; passed to the run step as `GH_TOKEN`.                 |
+| Input          | Required | Default                                                                      | Description                                                                                 |
+| -------------- | -------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `config`       | no       | action default `docs/etiquetar.yml`                                          | Path to the YAML configuration file, relative to the consumer workspace.                    |
+| `doctor`       | no       | action default `"false"`                                                     | Run read-only diagnostics; when `"true"`, error diagnostics fail without writing.           |
+| `pr`           | no       | unset; resolved from the GitHub event                                        | Pull request number override; otherwise the event PR, or the merged PR for the push `HEAD`. |
+| `dry_run`      | no       | unset in the action; inherits `workflow.publish.dry_run` (default `false`)   | Compute the plan without writing files, building, tagging or releasing.                     |
+| `pr_comment`   | no       | unset in the action; inherits `workflow.publish.pr_comment` (default `true`) | Override `workflow.publish.pr_comment` for the PR check/comment path.                       |
+| `skip_release` | no       | action default `"false"`                                                     | Apply files and tag (when enabled) but leave the GitHub Release to the caller.              |
+| `github_token` | no       | action default `${{ github.token }}`                                         | Token used by gh/git; passed to the run step as `GH_TOKEN`.                                 |
 
 ### Outputs
 
-| Output     | Description                                                          |
-| ---------- | -------------------------------------------------------------------- |
-| `version`  | Planned version without the tag prefix.                              |
-| `tag`      | Planned git tag, including `tag_prefix`.                             |
-| `change`   | Resolved change as JSON (`{ bump }` or `{ format }`).                |
-| `released` | `"true"` only when a tag and a Release were actually created.        |
+| Output     | Description                                                   |
+| ---------- | ------------------------------------------------------------- |
+| `version`  | Planned version without the tag prefix.                       |
+| `tag`      | Planned git tag, including `tag_prefix`.                      |
+| `change`   | Resolved change as JSON (`{ bump }` or `{ format }`).         |
+| `released` | `"true"` only when a tag and a Release were actually created. |
 
 Outputs are set on the release path when a plan is computed. They are empty
 (unset) on the pull-request check path and on skip paths (doctor error with

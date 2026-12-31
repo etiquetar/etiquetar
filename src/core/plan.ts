@@ -87,8 +87,7 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
     const releaseLabels = Object.fromEntries(
         Object.entries(release.labels).map(([format, name]) => [format, name.toLowerCase()]),
     );
-    const minimum =
-        release.release_at === null ? null : IMPACT_ORDER.indexOf(release.release_at);
+    const minimum = release.release_at === null ? null : IMPACT_ORDER.indexOf(release.release_at);
 
     for (const source of policies.sources) {
         const labels = sourceLabels(source, signals);

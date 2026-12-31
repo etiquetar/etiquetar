@@ -102,9 +102,8 @@ describe("decideChange", () => {
             decideChange(config, { pr: pr([DEFAULT_SKIP_LABEL]), issues: [] }, false),
         ).toThrow(VersionChangeError);
         expect(
-            catchVersionError(() =>
-                decideChange(config, { pr: pr(["chore"]), issues: [] }, false),
-            ).reason,
+            catchVersionError(() => decideChange(config, { pr: pr(["chore"]), issues: [] }, false))
+                .reason,
         ).toBe("missing");
     });
 
@@ -432,9 +431,10 @@ workflow:
     publish: { create_tag: true, create_release: true }
 version: { format: "{major}.{minor}.{patch}" }
 `);
-        expect(
-            decideChange(issuesFirst, { pr: pr(["fix"]), issues: [] }, false),
-        ).toMatchObject({ change: { bump: "patch" }, sources: ["pr"] });
+        expect(decideChange(issuesFirst, { pr: pr(["fix"]), issues: [] }, false)).toMatchObject({
+            change: { bump: "patch" },
+            sources: ["pr"],
+        });
         expect(
             decideChange(
                 issuesFirst,
@@ -469,9 +469,7 @@ version:
             expect(error.message).toContain("source 'pr'");
             expect(error.message).toContain(label);
             expect(error.message).toContain("null");
-            expect(error.message).toContain(
-                "only release format labels authorize a release",
-            );
+            expect(error.message).toContain("only release format labels authorize a release");
         }
         expect(
             decideChange(nullReleaseAt, { pr: pr(["release:rc"]), issues: [] }, false),
@@ -490,11 +488,7 @@ version:
         expect(fallthroughError.message).toContain("source 'issues'");
         expect(fallthroughError.message).toContain("breaking");
         const ambiguousError = catchVersionError(() =>
-            decideChange(
-                nullReleaseAt,
-                { pr: pr(["breaking", "release:rc"]), issues: [] },
-                false,
-            ),
+            decideChange(nullReleaseAt, { pr: pr(["breaking", "release:rc"]), issues: [] }, false),
         );
         expect(ambiguousError.reason).toBe("ambiguous");
     });
@@ -515,11 +509,7 @@ version:
 `);
         expect(
             catchVersionError(() =>
-                decideChange(
-                    minorOnly,
-                    { pr: pr(["fix", DEFAULT_SKIP_LABEL]), issues: [] },
-                    true,
-                ),
+                decideChange(minorOnly, { pr: pr(["fix", DEFAULT_SKIP_LABEL]), issues: [] }, true),
             ).reason,
         ).toBe("below-minimum");
     });

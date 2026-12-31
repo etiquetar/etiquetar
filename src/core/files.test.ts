@@ -159,9 +159,7 @@ files: {}
             decision_trace_file: null,
             release_notes_file: null,
         };
-        expect(() => writeOutputs(files, plan)).toThrow(
-            `failed to read changelog '${changelog}'`,
-        );
+        expect(() => writeOutputs(files, plan)).toThrow(`failed to read changelog '${changelog}'`);
     });
 });
 

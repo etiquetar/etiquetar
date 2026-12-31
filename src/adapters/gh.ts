@@ -173,9 +173,7 @@ export function createGhAdapter(): PlatformAdapter {
             const target = label.toLowerCase();
             const matchesLabel = (event: TimelineEvent): boolean =>
                 event.label?.name?.toLowerCase() === target;
-            if (
-                !timeline.some((event) => event.event === "labeled" && matchesLabel(event))
-            ) {
+            if (!timeline.some((event) => event.event === "labeled" && matchesLabel(event))) {
                 return false;
             }
             let labels: string[];

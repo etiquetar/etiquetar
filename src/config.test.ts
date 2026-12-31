@@ -113,9 +113,7 @@ create_release: true
         }
         const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
         expect(
-            issues?.some(
-                (issue) => issue.path.join(".") === "workflow.publish.create_release",
-            ),
+            issues?.some((issue) => issue.path.join(".") === "workflow.publish.create_release"),
         ).toBe(true);
     });
 

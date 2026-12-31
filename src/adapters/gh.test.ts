@@ -267,9 +267,9 @@ describe("createGhAdapter", () => {
     });
 
     it("rejects an empty pr comment marker before querying comments", async () => {
-        await expect(
-            createGhAdapter().postPrComment(42, "  \t\n", "new body"),
-        ).rejects.toThrow(/pr_comment_marker must not be empty/);
+        await expect(createGhAdapter().postPrComment(42, "  \t\n", "new body")).rejects.toThrow(
+            /pr_comment_marker must not be empty/,
+        );
         expect(spawn).not.toHaveBeenCalled();
     });
 

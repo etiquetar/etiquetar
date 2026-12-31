@@ -46,9 +46,7 @@ describe("doctor label collisions", () => {
     });
 
     it("reports an impact label colliding with a release label case-insensitively", () => {
-        expect(
-            doctorIssues({ releaseLabels: "{ stable: FEATURE }" }),
-        ).toContainEqual({
+        expect(doctorIssues({ releaseLabels: "{ stable: FEATURE }" })).toContainEqual({
             level: "error",
             message:
                 "impact label 'feature' ('minor') collides with release label 'FEATURE' for format 'stable'",
@@ -70,15 +68,12 @@ describe("doctor label collisions", () => {
             }),
         ).toContainEqual({
             level: "error",
-            message:
-                "skip_version_label 'Release-Stable' collides with an impact or release label",
+            message: "skip_version_label 'Release-Stable' collides with an impact or release label",
         });
     });
 
     it("reports duplicate release label values across different formats case-insensitively", () => {
-        expect(
-            doctorIssues({ releaseLabels: "{ stable: Ship, beta: ship }" }),
-        ).toContainEqual({
+        expect(doctorIssues({ releaseLabels: "{ stable: Ship, beta: ship }" })).toContainEqual({
             level: "error",
             message:
                 "duplicate release label 'Ship' for format 'stable' collides with 'ship' for format 'beta'",
