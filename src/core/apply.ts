@@ -105,13 +105,48 @@ export async function checkPr(
         return { diagnostics, skipped: true, skipReason: "doctor" };
     }
     if (options.prComment ?? config.workflow.publish.pr_comment) {
+        const preview = await previewLines(config, adapter, prNumber);
         await adapter.postPrComment(
             prNumber,
             config.workflow.publish.pr_comment_marker,
-            prCommentBody(config.workflow.publish.pr_comment_marker, config.workflow),
+            prCommentBody(config.workflow.publish.pr_comment_marker, config.workflow, preview),
         );
     }
     return { diagnostics, skipped: false };
+}
+
+/** Read-only preview of the release decision for an open PR; never throws. */
+async function previewLines(
+    config: Config,
+    adapter: PlatformAdapter,
+    prNumber: number,
+): Promise<string[]> {
+    const { policies } = config.workflow;
+    try {
+        const pr = await adapter.getPullRequest(prNumber);
+        const issues = policies.sources.includes("issues_labels")
+            ? await collectIssues(pr, (number) => adapter.getIssue(number))
+            : [];
+        const prefix = policies.tag_prefix;
+        const latest = await adapter.getLatestTag(prefix);
+        const current = currentVersion(latest?.name, prefix);
+        const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
+        const skipAuthorized = await adapter.isSkipAuthorized(prNumber, skipLabel);
+        const plan = planRelease(config, { pr, issues }, current, skipAuthorized);
+        if (!plan) {
+            return ["Preview: authorized skip-version, no release would be created."];
+        }
+        const change = "bump" in plan.change ? plan.change.bump : plan.change.format;
+        return [
+            `Preview (not a promise): would release \`${plan.tag}\` (${change}) decided by ${plan.sources.join(", ")}.`,
+        ];
+    } catch (error) {
+        if (error instanceof VersionChangeError) {
+            return [`Preview: no release decision yet. ${error.message}`];
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        return [`Preview unavailable: ${message}`];
+    }
 }
 
 /** Full release flow for a merged PR (or any PR when `dry_run` is set). */

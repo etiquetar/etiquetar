@@ -574,13 +574,34 @@ describe("applyRelease rollback with real files", () => {
 });
 
 describe("checkPr with mocked adapter", () => {
-    it("posts the generic checklist comment without a version number", async () => {
+    it("posts the checklist with a preview of the planned release", async () => {
         const adapter = mockAdapter();
         await checkPr(config, adapter, 42, { prComment: true });
         expect(adapter.postPrComment).toHaveBeenCalledWith(
             42,
             "<!-- etiquetar:release-summary -->",
-            expect.not.stringContaining("1.3.0"),
+            expect.stringContaining("Preview (not a promise): would release `v1.3.0` (minor)"),
+        );
+    });
+
+    it("previews a missing decision and an authorized skip without failing the check", async () => {
+        const minorConfig = {
+            ...config,
+            workflow: { ...config.workflow, release: { release_at: "minor" as const, labels: {} } },
+        };
+        const missing = mockAdapter(["chore"]);
+        await checkPr(minorConfig, missing, 42, { prComment: true });
+        expect(missing.postPrComment).toHaveBeenCalledWith(
+            42,
+            "<!-- etiquetar:release-summary -->",
+            expect.stringContaining("Preview: no release decision yet."),
+        );
+        const skipped = mockAdapter(["skip-version"], true);
+        await checkPr(config, skipped, 42, { prComment: true });
+        expect(skipped.postPrComment).toHaveBeenCalledWith(
+            42,
+            "<!-- etiquetar:release-summary -->",
+            expect.stringContaining("Preview: authorized skip-version"),
         );
     });
 

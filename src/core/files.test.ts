@@ -449,6 +449,17 @@ version: {}
 });
 
 describe("prCommentBody", () => {
+    it("places the preview lines after the impact labels", () => {
+        const body = prCommentBody("<!-- marker -->", workflowWithSources("pr_labels"), [
+            "Preview (not a promise): would release `v1.3.0`.",
+        ]);
+        expect(body).toContain("Impact labels:");
+        expect(body.indexOf("Preview (not a promise)")).toBeGreaterThan(
+            body.indexOf("Impact labels:"),
+        );
+        expect(body.indexOf("Preview (not a promise)")).toBeLessThan(body.indexOf("- [ ]"));
+    });
+
     function workflowWithSources(sources: string, skipLabel?: string) {
         const skip = skipLabel ? `, skip_version_label: ${skipLabel}` : "";
         return parseConfigDocument(`
