@@ -1,18 +1,17 @@
 name: Publish
 
-# Runs when a commit lands on the default branch (or manually on main).
-# A `test` job gates publishing. The `publish` job lets etiquetar decide the
-# release from the merged pull request of the commit: it bumps package.json and
-# package-lock.json, prepends CHANGELOG.md, builds dist/, commits the bump, and
-# creates the tag and the GitHub Release with dist/ attached. npm publish then
-# ships the bumped version.
+# Runs when a commit lands on main (or manually on main). Tests already ran on
+# the PR in quality.yml, so no test job is repeated here.
+# etiquetar decides the release from the merged PR of the commit: bumps
+# package.json and package-lock.json, prepends CHANGELOG.md, builds dist/,
+# commits the bump, and creates the tag and GitHub Release with dist/ attached.
+# npm publish then ships the bumped version.
 #
-# Recovery: if npm publish fails after etiquetar released, re-run the workflow
-# with workflow_dispatch on main. The bump commit is HEAD and matches no merged
-# pull request, so etiquetar is skipped and only the npm step runs.
+# Recovery: re-run with workflow_dispatch on main. The bump commit matches no
+# merged PR, so etiquetar is skipped and only npm publish runs.
 #
-# Triggered by `push` rather than `pull_request: closed` so the commit is
-# guaranteed to exist on main, including when a PR is merged with admin bypass.
+# Note: a direct push to main with admin bypass does not run quality.yml, so
+# this workflow does not re-run tests for that case.
 
 on:
     push:
@@ -26,56 +25,21 @@ concurrency:
 permissions: {}
 
 jobs:
-    test:
-        runs-on: ubuntu-latest
-        permissions:
-            contents: read
-        steps:
-            - name: Checkout
-              uses: actions/checkout@v6
-
-            - name: Set up Node.js
-              uses: actions/setup-node@v6
-              with:
-                  node-version: 22
-
-            - name: Install dependencies
-              run: npm ci
-
-            - name: Check
-              run: npm run check
-
-            - name: Typecheck
-              run: npm run typecheck
-
-            - name: Test
-              run: npm test
-
     publish:
-        needs: test
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main'
         runs-on: ubuntu-latest
         permissions:
             contents: write # etiquetar pushes the bump commit and tag, creates the Release
             id-token: write # npm trusted publishing (OIDC)
         steps:
-            - name: Checkout
-              uses: actions/checkout@v6
+            - uses: actions/checkout@v6
               with:
-                  # etiquetar reads the existing tags and history.
                   fetch-depth: 0
-
-            - name: Set up Node.js
-              uses: actions/setup-node@v6
+            - uses: actions/setup-node@v6
               with:
                   node-version: 22
                   registry-url: https://registry.npmjs.org
-
-            - name: Install dependencies
-              run: npm ci
-
-            - name: Build etiquetar CLI
-              run: npm run build:cli
+            - run: npm ci && npm run build:cli
 
             - name: Release with etiquetar
               env:
@@ -94,11 +58,9 @@ jobs:
 
             - name: Build package
               run: npm run build
-
             - name: Determine dist-tag
               id: dist-tag
               run: echo "tag=$(node .etiquetar-cli/cli.mjs dist-tag)" >> "$GITHUB_OUTPUT"
-
             - name: Check npm for the exact version
               id: npm-version
               run: |
@@ -110,21 +72,14 @@ jobs:
                     echo "publish=false" >> "$GITHUB_OUTPUT"
                     exit 0
                   fi
-                  # Only E404 means "version does not exist". Any other failure
-                  # (network, auth, registry) must stop the workflow.
                   if grep -q 'npm error code E404' /tmp/npm-view.err; then
-                    echo "Version $version of $name is not published yet."
                     echo "publish=true" >> "$GITHUB_OUTPUT"
                   else
-                    echo "npm version lookup failed for a reason other than a missing version:" >&2
                     cat /tmp/npm-view.err >&2
                     exit 1
                   fi
-
             - name: Publish to npm
               if: steps.npm-version.outputs.publish == 'true'
               env:
                   DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
-              # Node 22 ships npm 10, which cannot do OIDC trusted publishing;
-              # npm 11 is used only for the publish command (not for install).
               run: npx --yes npm@11 publish --provenance --access public --ignore-scripts --tag "$DIST_TAG"
