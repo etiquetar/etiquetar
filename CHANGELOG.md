@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.2.0
+
+## feat: preview the planned release in the pre-integration checklist (#45)
+
 ## 5.1.3
 
 ## fix: drop npm cache from the action setup-node step and smoke-test uses: ./ (#46)
