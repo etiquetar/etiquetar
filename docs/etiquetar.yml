@@ -7,8 +7,8 @@
 # block drives decisions and effects; `version` is passed to
 # @etiquetar/etiquetar-semver (writeConfig/nextVersion). The action exposes
 # specific inputs (config, doctor, pr, dry_run, pr_comment, skip_release,
-# github_token) and the CLI has its own flags; unset optional inputs inherit
-# their values from this YAML config.
+# github_token) and the CLI has its own flags; only unset `dry_run` and
+# `pr_comment` inputs inherit `workflow.publish.*` from this YAML config.
 #
 # Config is language-agnostic: there is no npm/cargo/maven-specific key.
 # Use `files.version_patterns` to update any text file and `dist` to build and
