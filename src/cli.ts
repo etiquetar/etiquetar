@@ -101,6 +101,8 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<void>
     printDiagnostics(result.diagnostics);
     if (result.plan) {
         process.stdout.write(`${formatPlan(result.plan)}\n`);
+    } else if (result.reason) {
+        process.stdout.write(`no plan: ${result.reason}\n`);
     }
     if (result.diagnostics.some((d) => d.level === "error")) {
         process.exitCode = 1;
