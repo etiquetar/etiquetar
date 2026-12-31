@@ -11,8 +11,8 @@ The package is ESM-only and requires Node.js >= 22.
 See [`docs/etiquetar.yml`](docs/etiquetar.yml) for the documented, live
 configuration. The file has four groups:
 
-- `label`, `release`, `policies` — decide the version from labels in priority
-  order (`major > minor > patch`, prerelease formats from `version.formats`).
+- `label`, `release`, `policies` — decide the version from labels (impact
+  `major`/`minor`/`patch` or prerelease formats from `version.formats`).
 - `files` — literal/regexp `version_patterns`, trace/notes/changelog files and
   `commit_changes` for the files that belong in git.
 - `dist` — optional `command` (shell commands) and `dir`; the generated output
@@ -22,6 +22,21 @@ configuration. The file has four groups:
 
 There are no npm/cargo/maven-specific keys. `files.version_patterns` edits any
 text file; package publishing stays in each repository's own workflow.
+
+### Version decision contract
+
+Labels are case-insensitive and must yield exactly one decision: one impact
+label OR one release format label. Repeated identical labels count once; two or
+more distinct decision labels are ambiguous and fail with `VersionChangeError`
+listing the conflicting labels. Ambiguity is checked before `release_at`, so
+conflicts fail regardless of minimum impact.
+
+`policies.sources` is a priority order, not a union: the first source with any
+impact or release label must be unambiguous and decides the version, with no
+fallthrough to later sources. If no source has a decision label, an
+owner/maintainer-authorized `policies.skip_version_label` (default
+`skip-version`) bypasses versioning; otherwise the run fails with
+`VersionChangeError`. Authorized skip-version cannot bypass label conflicts.
 
 ## GitHub Action
 
