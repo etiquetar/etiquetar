@@ -5,7 +5,7 @@ import { loadConfig } from "./config.js";
 import { applyRelease, checkPr, formatPlan } from "./core/apply.js";
 
 function input(name: string): string | undefined {
-    return process.env[`INPUT_${name.toUpperCase().replaceAll(" ", "_")}`] || undefined;
+    return process.env[`INPUT_${name}`] || undefined;
 }
 
 function output(name: string, value: string): void {
@@ -18,14 +18,14 @@ function output(name: string, value: string): void {
 }
 
 async function main(): Promise<void> {
-    const config = loadConfig(input("config") ?? "docs/etiquetar.yml");
+    const config = loadConfig(input("CONFIG") ?? "docs/etiquetar.yml");
     const adapter = createGhAdapter();
     const eventPath = process.env.GITHUB_EVENT_PATH;
     const event = eventPath
         ? (JSON.parse(readFileSync(eventPath, "utf8")) as Record<string, unknown>)
         : {};
     const pr = event.pull_request as Record<string, unknown> | undefined;
-    const explicitPr = input("pr");
+    const explicitPr = input("PR");
     let prNumber = explicitPr ? Number(explicitPr) : Number(pr?.number ?? event.number ?? 0);
     if (prNumber === 0 && event.ref === "refs/heads/main") {
         const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -55,9 +55,9 @@ async function main(): Promise<void> {
         }
     }
     const action = String(event.action ?? "apply");
-    const doctorFlag = input("doctor") === "true";
-    const dryRun = input("dry_run") ? input("dry_run") === "true" : undefined;
-    const prComment = input("pr_comment") ? input("pr_comment") === "true" : undefined;
+    const doctorFlag = input("DOCTOR") === "true";
+    const dryRun = input("DRY_RUN") ? input("DRY_RUN") === "true" : undefined;
+    const prComment = input("PR_COMMENT") ? input("PR_COMMENT") === "true" : undefined;
 
     if (prNumber === 0) {
         throw new Error("no pull request found for this event; set INPUT_PR or GH_TOKEN");
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
         const result = await applyRelease(config, adapter, prNumber, {
             doctor: doctorFlag,
             dry_run: dryRun,
-            skipRelease: input("skip_release") === "true",
+            skipRelease: input("SKIP_RELEASE") === "true",
         });
         if (result.plan) {
             output("version", result.plan.version);
