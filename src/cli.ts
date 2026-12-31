@@ -4,23 +4,24 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createGhAdapter } from "./adapters/gh.js";
 import { loadConfig } from "./config.js";
-import { applyRelease, formatPlan } from "./core/apply.js";
+import { applyRelease, checkPr, formatPlan } from "./core/apply.js";
 import { type Diagnostic, doctor } from "./core/doctor.js";
 
-export type Command = "doctor" | "plan" | "apply";
+export type Command = "doctor" | "check" | "plan" | "apply";
 
 export interface CliArgs {
     command: Command;
     configPath: string;
     pr: number;
     yes: boolean;
+    comment: boolean;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
     const [command, ...rest] = argv;
-    if (command !== "doctor" && command !== "plan" && command !== "apply") {
+    if (command !== "doctor" && command !== "check" && command !== "plan" && command !== "apply") {
         throw new Error(
-            "usage: etiquetar <doctor|plan|apply> --pr <number> [--config <path>] [--yes]",
+            "usage: etiquetar <doctor|check|plan|apply> --pr <number> [--config <path>] [--yes] [--comment]",
         );
     }
     let configPath = "docs/etiquetar.yml";
@@ -29,14 +30,22 @@ export function parseArgs(argv: string[]): CliArgs {
     let hasPr = false;
     let yes = false;
     let hasYes = false;
+    let comment = false;
+    let hasComment = false;
     for (let i = 0; i < rest.length; i++) {
         const flag = rest[i];
-        if (flag === "--yes") {
-            if (hasYes) {
-                throw new Error("duplicate '--yes' argument");
+        if (flag === "--yes" || flag === "--comment") {
+            const seen = flag === "--yes" ? hasYes : hasComment;
+            if (seen) {
+                throw new Error(`duplicate '${flag}' argument`);
             }
-            hasYes = true;
-            yes = true;
+            if (flag === "--yes") {
+                hasYes = true;
+                yes = true;
+            } else {
+                hasComment = true;
+                comment = true;
+            }
             continue;
         }
         if (flag !== "--config" && flag !== "--pr") {
@@ -64,6 +73,9 @@ export function parseArgs(argv: string[]): CliArgs {
     if (yes && command !== "apply") {
         throw new Error("--yes is only allowed for 'apply'");
     }
+    if (comment && command !== "check") {
+        throw new Error("--comment is only allowed for 'check'");
+    }
     if (command === "apply" && !yes) {
         throw new Error(
             "apply requires --yes: apply performs commits/tags/releases; pass --yes to confirm or use plan",
@@ -72,7 +84,7 @@ export function parseArgs(argv: string[]): CliArgs {
     if (command !== "doctor" && (!Number.isSafeInteger(pr) || pr <= 0)) {
         throw new Error("--pr <number> is required");
     }
-    return { command, configPath, pr, yes };
+    return { command, configPath, pr, yes, comment };
 }
 
 function printDiagnostics(diagnostics: Diagnostic[]): void {
@@ -82,7 +94,7 @@ function printDiagnostics(diagnostics: Diagnostic[]): void {
 }
 
 export async function run(argv: string[] = process.argv.slice(2)): Promise<void> {
-    const { command, configPath, pr } = parseArgs(argv);
+    const { command, configPath, pr, comment } = parseArgs(argv);
     const config = loadConfig(configPath);
 
     if (command === "doctor") {
@@ -94,6 +106,14 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<void>
         return;
     }
     const adapter = createGhAdapter();
+    if (command === "check") {
+        const result = await checkPr(config, adapter, pr, { doctor: false, prComment: comment });
+        printDiagnostics(result.diagnostics);
+        if (result.diagnostics.some((d) => d.level === "error")) {
+            process.exitCode = 1;
+        }
+        return;
+    }
     const result = await applyRelease(config, adapter, pr, {
         doctor: true,
         dry_run: command === "plan",
