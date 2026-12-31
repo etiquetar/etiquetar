@@ -56,6 +56,14 @@ async function git(args: string[]): Promise<string> {
     }
 }
 
+async function gitConfigValue(key: string): Promise<string> {
+    try {
+        return await git(["config", "--get", key]);
+    } catch {
+        return "";
+    }
+}
+
 function archiveDir(dir: string, name: string): string {
     const out = join(mkdtempSync(join(tmpdir(), "etiquetar-dist-")), `${name}.tar.gz`);
     execFileSync("tar", ["-czf", out, "-C", dir, "."]);
@@ -220,7 +228,18 @@ export function createGhAdapter(): PlatformAdapter {
             if (!staged) {
                 return;
             }
-            await git(["commit", "-m", message, "--", ...paths]);
+            const identity: string[] = [];
+            const email = await gitConfigValue("user.email");
+            const name = await gitConfigValue("user.name");
+            if (!email || !name) {
+                identity.push(
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
+                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                );
+            }
+            await git([...identity, "commit", "-m", message, "--", ...paths]);
             await git(["push", "origin", "HEAD"]);
         },
 

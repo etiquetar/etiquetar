@@ -298,6 +298,84 @@ describe("createGhAdapter", () => {
         });
     });
 
+    describe("commitFiles", () => {
+        it("commits with the configured git identity", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "Bot";
+                return "";
+            });
+
+            await createGhAdapter().commitFiles(["src/a.ts"], "chore: update");
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                ["commit", "-m", "chore: update", "--", "src/a.ts"],
+                ["push", "origin", "HEAD"],
+            ]);
+        });
+
+        it("falls back to the github-actions identity when git config is unset", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config") throw new Error("not set");
+                return "";
+            });
+
+            await createGhAdapter().commitFiles(["src/a.ts"], "chore: update");
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                [
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
+                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                    "commit",
+                    "-m",
+                    "chore: update",
+                    "--",
+                    "src/a.ts",
+                ],
+                ["push", "origin", "HEAD"],
+            ]);
+            expect(gitCalls().filter((args) => args.includes("commit"))).toHaveLength(1);
+        });
+
+        it("falls back to the github-actions identity when either value is empty", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "";
+                return "";
+            });
+
+            await createGhAdapter().commitFiles(["src/a.ts"], "chore: update");
+
+            const commitCalls = gitCalls().filter((args) => args.includes("commit"));
+            expect(commitCalls).toEqual([
+                [
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
+                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                    "commit",
+                    "-m",
+                    "chore: update",
+                    "--",
+                    "src/a.ts",
+                ],
+            ]);
+        });
+    });
+
     describe("createTag", () => {
         it("creates and pushes a new tag", async () => {
             gitRespond((args) => {
