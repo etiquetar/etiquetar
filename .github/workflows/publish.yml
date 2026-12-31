@@ -1,10 +1,16 @@
 name: Publish
 
 # Runs when a commit lands on the default branch (or manually on main).
-# A `test` job gates publishing: it runs the checks and builds `dist/`, which
-# is handed to the `publish` job as an artifact. If the npm publish fails the
-# job stops; if the version is already on npm the GitHub release step still
-# runs, so a missing release can be recovered on a re-run.
+# A `test` job gates publishing. The `publish` job lets etiquetar decide the
+# release from the merged pull request of the commit: it bumps package.json and
+# package-lock.json, prepends CHANGELOG.md, builds dist/, commits the bump, and
+# creates the tag and the GitHub Release with dist/ attached. npm publish then
+# ships the bumped version.
+#
+# Recovery: if npm publish fails after etiquetar released, re-run the workflow
+# with workflow_dispatch on main. The bump commit is HEAD and matches no merged
+# pull request, so etiquetar is skipped and only the npm step runs.
+#
 # Triggered by `push` rather than `pull_request: closed` so the commit is
 # guaranteed to exist on main, including when a PR is merged with admin bypass.
 
@@ -32,7 +38,6 @@ jobs:
               uses: actions/setup-node@v6
               with:
                   node-version: 22
-                  registry-url: https://registry.npmjs.org
 
             - name: Install dependencies
               run: npm ci
@@ -46,25 +51,19 @@ jobs:
             - name: Test
               run: npm test
 
-            - name: Build
-              run: npm run build
-
-            - name: Upload dist artifact
-              uses: actions/upload-artifact@v4
-              with:
-                  name: dist
-                  path: dist
-
     publish:
         needs: test
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         runs-on: ubuntu-latest
         permissions:
-            contents: write # create the git tag and GitHub release
+            contents: write # etiquetar pushes the bump commit and tag, creates the Release
             id-token: write # npm trusted publishing (OIDC)
         steps:
             - name: Checkout
               uses: actions/checkout@v6
+              with:
+                  # etiquetar reads the existing tags and history.
+                  fetch-depth: 0
 
             - name: Set up Node.js
               uses: actions/setup-node@v6
@@ -72,11 +71,29 @@ jobs:
                   node-version: 22
                   registry-url: https://registry.npmjs.org
 
-            - name: Download dist artifact
-              uses: actions/download-artifact@v4
-              with:
-                  name: dist
-                  path: dist
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Build etiquetar CLI
+              run: npm run build
+
+            - name: Release with etiquetar
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  COMMIT: ${{ github.sha }}
+                  REPO: ${{ github.repository }}
+              run: |
+                  set -euo pipefail
+                  pr="$(gh api "repos/$REPO/commits/$COMMIT/pulls" \
+                      --jq '[.[] | select(.merged_at != null)] | .[0].number // empty')"
+                  if [ -z "$pr" ]; then
+                    echo "No merged pull request for $COMMIT; etiquetar release skipped."
+                    exit 0
+                  fi
+                  node dist/cli.mjs apply --pr "$pr" --config .github/etiquetar.yml --yes
+
+            - name: Build package
+              run: npm run build
 
             - name: Determine dist-tag
               id: dist-tag
@@ -129,27 +146,3 @@ jobs:
               # Node 22 ships npm 10, which cannot do OIDC trusted publishing;
               # npm 11 is used only for the publish command (not for install).
               run: npx --yes npm@11 publish --provenance --access public --ignore-scripts --tag "$DIST_TAG"
-
-            - name: Create GitHub release
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: |
-                  set -euo pipefail
-                  version="$(node -p "require('./package.json').version")"
-                  tag="v$version"
-
-                  set +e
-                  git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>/tmp/lsremote.err
-                  code=$?
-                  set -e
-                  if [ "$code" -eq 0 ]; then
-                    echo "Tag $tag already exists; skipping the GitHub release."
-                    exit 0
-                  fi
-                  if [ "$code" -ne 2 ]; then
-                    echo "Failed to check whether tag $tag exists:" >&2
-                    cat /tmp/lsremote.err >&2
-                    exit 1
-                  fi
-
-                  gh release create "$tag" --title "$tag" --generate-notes --target "$GITHUB_SHA"
