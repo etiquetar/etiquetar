@@ -286,9 +286,9 @@ patch: ["^fix"]
             thrown = error;
         }
         const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
-        expect(
-            issues?.some((issue) => issue.path.join(".") === "workflow.pr_title.major.0"),
-        ).toBe(true);
+        expect(issues?.some((issue) => issue.path.join(".") === "workflow.pr_title.major.0")).toBe(
+            true,
+        );
     });
 
     it("rejects nested quantifiers such as (a+){2,}", () => {

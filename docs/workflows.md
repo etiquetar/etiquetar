@@ -50,10 +50,10 @@ it to npm and creates the GitHub Release:
    skips the release, and any other `ls-remote` failure (neither 0 nor 2)
    fails the job with the remote's error shown.
 
-This workflow never moves the moving major tag (`v3`): it only creates the
+This workflow never moves the moving major tag (`v4`): it only creates the
 exact `v<version>` release above. After a successful publish, a maintainer
-must manually move the major tag (e.g. `v3`) to the release commit so
-`uses: etiquetar/etiquetar@v3` keeps tracking the latest release. That `@v3`
+must manually move the major tag (e.g. `v4`) to the release commit so
+`uses: etiquetar/etiquetar@v4` keeps tracking the latest release. That `@v4`
 is a git ref of this repository, not the npm package
 `@etiquetar/etiquetar`.
 
