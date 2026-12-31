@@ -1,5 +1,19 @@
 # Changelog
 
+## [5.6.6](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.6)
+
+- [ci: skip publish on etiquetar bump commits](https://github.com/etiquetar/etiquetar/commit/8b4bc7d5484d8d180ebc0dc5aa4e33aa28cd65d3)
+    ## Summary
+    Prevents the duplicate publish observed on 5.6.5 (E409 `Cannot publish over previously staged version`).
+    When etiquetar pushes its bump commit (`chore: release v...`) to `main`, that push triggers another `publish.yml` run for the same version. The `publish` job now skips on those commits. Recovery via `workflow_dispatch` on `main` remains enabled.
+    ## Validation
+    - `publish.yml` parses as valid YAML; `npm run check` passes.
+    - CI: `quality` and `doctor`.
+    Co-Authored-By: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+
+- Release: [5.6.6](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.6)
+- Dist: dist-5.6.6-dist.tar.gz
+
 ## [5.6.5](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.5)
 
 - ci: use RELEASE_TOKEN for bump push under main protection (#68)
