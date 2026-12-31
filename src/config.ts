@@ -7,18 +7,12 @@ const impact = z.enum(["major", "minor", "patch"]);
 
 export type Source = "pr_title" | "pr_labels" | "issues_labels";
 
-/** Decision source; legacy `pr_name`/`pr`/`issues` aliases normalize to canonical names. */
+/** Decision source; legacy `pr`/`issues` aliases normalize to canonical names. */
 const source = z
-    .enum(["pr_title", "pr_labels", "issues_labels", "pr_name", "pr", "issues"])
+    .enum(["pr_title", "pr_labels", "issues_labels", "pr", "issues"])
     .transform(
         (value): Source =>
-            value === "pr_name" || value === "pr_title"
-                ? "pr_title"
-                : value === "pr"
-                  ? "pr_labels"
-                  : value === "issues"
-                    ? "issues_labels"
-                    : value,
+            value === "pr" ? "pr_labels" : value === "issues" ? "issues_labels" : value,
     );
 
 /**
@@ -257,23 +251,6 @@ export function parseConfigDocument(source: string): Config {
     const document = parseYaml(source);
     if (typeof document !== "object" || document === null || Array.isArray(document)) {
         throw new Error("config must be a YAML object with a `workflow` key");
-    }
-    // Normalize the legacy `workflow.pr_name` key to canonical `pr_title`.
-    const workflow = (document as Record<string, unknown>).workflow;
-    if (typeof workflow === "object" && workflow !== null && !Array.isArray(workflow)) {
-        const wf = workflow as Record<string, unknown>;
-        const hasLegacy = "pr_name" in wf;
-        const hasCanonical = "pr_title" in wf;
-        if (hasLegacy && hasCanonical) {
-            throw new Error(
-                "both 'workflow.pr_name' and 'workflow.pr_title' are set; " +
-                    "use only 'workflow.pr_title' ('pr_name' is a deprecated alias)",
-            );
-        }
-        if (hasLegacy) {
-            wf.pr_title = wf.pr_name;
-            delete wf.pr_name;
-        }
     }
     const parsed = configSchema.parse(document);
     try {

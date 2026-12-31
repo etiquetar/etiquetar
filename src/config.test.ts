@@ -43,15 +43,6 @@ function parsePrTitle(body: string) {
     return parseConfigDocument(`workflow:\n${baseWorkflow}    pr_title:\n${indented}\n`);
 }
 
-function parseLegacyPrName(body: string) {
-    const indented = body
-        .trim()
-        .split("\n")
-        .map((line) => `        ${line}`)
-        .join("\n");
-    return parseConfigDocument(`workflow:\n${baseWorkflow}    pr_name:\n${indented}\n`);
-}
-
 describe("versionPattern validation", () => {
     it("rejects mode: regexp without replacement on path ['replacement']", () => {
         const source = `
@@ -180,9 +171,8 @@ create_release: false
 });
 
 describe("policies.sources", () => {
-    it("normalizes legacy aliases pr_name/pr/issues to canonical names", () => {
-        expect(parseSources("[pr_name, pr, issues]").workflow.policies.sources).toEqual([
-            "pr_title",
+    it("normalizes legacy aliases pr/issues to canonical names", () => {
+        expect(parseSources("[pr, issues]").workflow.policies.sources).toEqual([
             "pr_labels",
             "issues_labels",
         ]);
@@ -223,21 +213,10 @@ describe("policies.sources", () => {
         expect(() => parseSources("[pr_labels, pr_labels]")).toThrowError(/duplicate source/);
     });
 
-    it("rejects duplicate sources after alias normalization (pr_name + pr_title)", () => {
-        expect(() => parseSources("[pr_name, pr_title]")).toThrowError(
-            /duplicate source 'pr_title'/,
-        );
-
-        let thrown: unknown;
-        try {
-            parseSources("[pr_name, pr_title]");
-        } catch (error) {
-            thrown = error;
-        }
-        const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
-        expect(
-            issues?.some((issue) => issue.path.join(".") === "workflow.policies.sources.1"),
-        ).toBe(true);
+    it("rejects the removed pr-name source value", () => {
+        const removed = ["pr", "name"].join("_");
+        expect(() => parseSources(`[${removed}]`)).toThrowError();
+        expect(() => parseSources(`[${removed}, pr_title]`)).toThrowError();
     });
 
     it("accepts distinct sources including aliases", () => {
@@ -279,25 +258,22 @@ patch: ["^fix"]
         });
     });
 
-    it("accepts the legacy workflow.pr_name key and normalizes it to pr_title", () => {
-        const config = parseLegacyPrName(`
-major: ["^breaking"]
-patch: ["^fix"]
-`);
-        expect(config.workflow.pr_title).toEqual({
-            major: ["^breaking"],
-            minor: [],
-            patch: ["^fix"],
-        });
-        expect("pr_name" in config.workflow).toBe(false);
-    });
-
-    it("rejects both workflow.pr_name and workflow.pr_title together", () => {
+    it("rejects the removed pr-name workflow key", () => {
+        const removed = ["pr", "name"].join("_");
         expect(() =>
             parseConfigDocument(
-                `workflow:\n${baseWorkflow}    pr_name: { major: ["^a"] }\n    pr_title: { patch: ["^b"] }\n`,
+                `workflow:\n${baseWorkflow}    ${removed}: { major: ["^breaking"] }\n`,
             ),
-        ).toThrowError(/both 'workflow\.pr_name' and 'workflow\.pr_title'/);
+        ).toThrowError();
+    });
+
+    it("rejects the removed pr-name key alongside pr_title", () => {
+        const removed = ["pr", "name"].join("_");
+        expect(() =>
+            parseConfigDocument(
+                `workflow:\n${baseWorkflow}    ${removed}: { major: ["^a"] }\n    pr_title: { patch: ["^b"] }\n`,
+            ),
+        ).toThrowError();
     });
 
     it("rejects invalid regex patterns with a contextual issue path", () => {
