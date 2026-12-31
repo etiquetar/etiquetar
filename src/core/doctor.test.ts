@@ -92,8 +92,8 @@ describe("doctor tag_prefix validation", () => {
         expect(doctorIssues()).toEqual([]);
     });
 
-    it("accepts an empty tag_prefix", () => {
-        expect(doctorIssues({ tagPrefix: "" })).toEqual([]);
+    it("rejects an empty tag_prefix at parse", () => {
+        expect(() => doctorIssues({ tagPrefix: "" })).toThrow();
     });
 
     it("keeps the exact whitespace message for prefixes with whitespace", () => {
