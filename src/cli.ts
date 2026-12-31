@@ -1,27 +1,49 @@
 #!/usr/bin/env node
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createGhAdapter } from "./adapters/gh.js";
 import { loadConfig } from "./config.js";
 import { applyRelease, formatPlan } from "./core/apply.js";
 import { type Diagnostic, doctor } from "./core/doctor.js";
 
-type Command = "doctor" | "plan" | "apply";
+export type Command = "doctor" | "plan" | "apply";
 
-function parse(argv: string[]): { command: Command; configPath: string; pr: number } {
+export interface CliArgs {
+    command: Command;
+    configPath: string;
+    pr: number;
+    yes: boolean;
+}
+
+export function parseArgs(argv: string[]): CliArgs {
     const [command, ...rest] = argv;
     if (command !== "doctor" && command !== "plan" && command !== "apply") {
-        throw new Error("usage: etiquetar <doctor|plan|apply> --pr <number> [--config <path>]");
+        throw new Error(
+            "usage: etiquetar <doctor|plan|apply> --pr <number> [--config <path>] [--yes]",
+        );
     }
     let configPath = "docs/etiquetar.yml";
     let pr = 0;
     let hasConfig = false;
     let hasPr = false;
+    let yes = false;
+    let hasYes = false;
     for (let i = 0; i < rest.length; i++) {
         const flag = rest[i];
+        if (flag === "--yes") {
+            if (hasYes) {
+                throw new Error("duplicate '--yes' argument");
+            }
+            hasYes = true;
+            yes = true;
+            continue;
+        }
         if (flag !== "--config" && flag !== "--pr") {
             throw new Error(`unexpected argument '${flag}'`);
         }
         const value = rest[i + 1];
-        if (value === undefined) {
+        if (value === undefined || value.startsWith("--")) {
             throw new Error(`missing value for '${flag}'`);
         }
         if (flag === "--config") {
@@ -39,10 +61,18 @@ function parse(argv: string[]): { command: Command; configPath: string; pr: numb
         }
         i++;
     }
+    if (yes && command !== "apply") {
+        throw new Error("--yes is only allowed for 'apply'");
+    }
+    if (command === "apply" && !yes) {
+        throw new Error(
+            "apply requires --yes: apply performs commits/tags/releases; pass --yes to confirm or use plan",
+        );
+    }
     if (command !== "doctor" && (!Number.isSafeInteger(pr) || pr <= 0)) {
         throw new Error("--pr <number> is required");
     }
-    return { command, configPath, pr };
+    return { command, configPath, pr, yes };
 }
 
 function printDiagnostics(diagnostics: Diagnostic[]): void {
@@ -51,8 +81,8 @@ function printDiagnostics(diagnostics: Diagnostic[]): void {
     }
 }
 
-async function main(): Promise<void> {
-    const { command, configPath, pr } = parse(process.argv.slice(2));
+export async function run(argv: string[] = process.argv.slice(2)): Promise<void> {
+    const { command, configPath, pr } = parseArgs(argv);
     const config = loadConfig(configPath);
 
     if (command === "doctor") {
@@ -77,7 +107,16 @@ async function main(): Promise<void> {
     }
 }
 
-main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-});
+// Run only when invoked as the CLI entrypoint, so tests can import parseArgs/run.
+if (process.argv[1] !== undefined) {
+    try {
+        if (import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
+            run().catch((error) => {
+                console.error(error instanceof Error ? error.message : String(error));
+                process.exitCode = 1;
+            });
+        }
+    } catch {
+        // argv[1] is not a real file (e.g. a test runner); not the CLI entrypoint.
+    }
+}
