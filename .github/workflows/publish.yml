@@ -26,7 +26,13 @@ permissions: {}
 
 jobs:
     publish:
-        if: github.ref == 'refs/heads/main'
+        # Bump commits pushed by etiquetar are already released by the run that
+        # created them; their own `push` event must not trigger a second publish
+        # (which would hit E409 while the first upload is staged on npm).
+        # workflow_dispatch on main stays enabled for recovery.
+        if: >-
+            github.ref == 'refs/heads/main' &&
+            !startsWith(github.event.head_commit.message, 'chore: release v')
         runs-on: ubuntu-latest
         permissions:
             contents: write # etiquetar pushes the bump commit and tag, creates the Release
