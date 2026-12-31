@@ -80,11 +80,46 @@ export function doctor(config: Config): Diagnostic[] {
             message: `skip_version_label '${policies.skip_version_label}' collides with an impact or release label`,
         });
     }
-    if (policies.tag_prefix && /\s/.test(policies.tag_prefix)) {
+    const tagPrefix = policies.tag_prefix;
+    if (tagPrefix && /\s/.test(tagPrefix)) {
         issues.push({
             level: "error",
-            message: `tag_prefix '${policies.tag_prefix}' contains whitespace`,
+            message: `tag_prefix '${tagPrefix}' contains whitespace`,
         });
+    } else if (tagPrefix) {
+        const reasons: string[] = [];
+        const globChars = [...new Set(tagPrefix.match(/[*?[]/g) ?? [])].join("");
+        if (globChars) {
+            reasons.push(`contains glob character(s) '${globChars}'`);
+        }
+        if (tagPrefix.includes("\\")) {
+            reasons.push("contains backslash '\\'");
+        }
+        const forbiddenChars = [...new Set(tagPrefix.match(/[~^:]/g) ?? [])].join("");
+        if (forbiddenChars) {
+            reasons.push(`contains forbidden character(s) '${forbiddenChars}'`);
+        }
+        if (tagPrefix.includes("..")) {
+            reasons.push("contains '..'");
+        }
+        if (tagPrefix.startsWith("-")) {
+            reasons.push("starts with '-'");
+        }
+        if (tagPrefix.startsWith("/")) {
+            reasons.push("starts with '/'");
+        }
+        if (tagPrefix.endsWith("/")) {
+            reasons.push("ends with '/'");
+        }
+        if (tagPrefix.includes("@{")) {
+            reasons.push("contains '@{'");
+        }
+        if (reasons.length > 0) {
+            issues.push({
+                level: "error",
+                message: `tag_prefix '${tagPrefix}' is invalid: ${reasons.join(", ")}`,
+            });
+        }
     }
     if (publish.create_release && !publish.create_tag) {
         issues.push({

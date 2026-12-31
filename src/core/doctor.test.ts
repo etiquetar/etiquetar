@@ -8,6 +8,7 @@ interface DoctorFixture {
     patch?: string;
     releaseLabels?: string;
     skipVersionLabel?: string;
+    tagPrefix?: string;
 }
 
 function doctorIssues({
@@ -16,12 +17,16 @@ function doctorIssues({
     patch = "fix",
     releaseLabels = "{}",
     skipVersionLabel = "skip-version",
+    tagPrefix = "v",
 }: DoctorFixture = {}) {
     const config = parseConfigDocument(`
 workflow:
     label: { major: ${major}, minor: ${minor}, patch: ${patch} }
     release: { release_at: patch, labels: ${releaseLabels} }
-    policies: { sources: [pr], skip_version_label: ${skipVersionLabel} }
+    policies:
+        sources: [pr]
+        skip_version_label: ${skipVersionLabel}
+        tag_prefix: ${JSON.stringify(tagPrefix)}
 version:
     format: "{major}.{minor}.{patch}"
     formats:
@@ -78,5 +83,73 @@ describe("doctor label collisions", () => {
             message:
                 "duplicate release label 'Ship' for format 'stable' collides with 'ship' for format 'beta'",
         });
+    });
+});
+
+describe("doctor tag_prefix validation", () => {
+    it("accepts the valid default 'v' prefix", () => {
+        expect(doctorIssues({ tagPrefix: "v" })).toEqual([]);
+        expect(doctorIssues()).toEqual([]);
+    });
+
+    it("accepts an empty tag_prefix", () => {
+        expect(doctorIssues({ tagPrefix: "" })).toEqual([]);
+    });
+
+    it("keeps the exact whitespace message for prefixes with whitespace", () => {
+        expect(doctorIssues({ tagPrefix: "v 1" })).toContainEqual({
+            level: "error",
+            message: "tag_prefix 'v 1' contains whitespace",
+        });
+    });
+
+    it("rejects 'v*' as a glob character hazard", () => {
+        expect(doctorIssues({ tagPrefix: "v*" })).toContainEqual({
+            level: "error",
+            message: "tag_prefix 'v*' is invalid: contains glob character(s) '*'",
+        });
+    });
+
+    it("rejects '-v' for starting with '-'", () => {
+        expect(doctorIssues({ tagPrefix: "-v" })).toContainEqual({
+            level: "error",
+            message: "tag_prefix '-v' is invalid: starts with '-'",
+        });
+    });
+
+    it("rejects 'a..b' for containing '..'", () => {
+        expect(doctorIssues({ tagPrefix: "a..b" })).toContainEqual({
+            level: "error",
+            message: "tag_prefix 'a..b' is invalid: contains '..'",
+        });
+    });
+
+    it("rejects 'v^1' for containing '^'", () => {
+        expect(doctorIssues({ tagPrefix: "v^1" })).toContainEqual({
+            level: "error",
+            message: "tag_prefix 'v^1' is invalid: contains forbidden character(s) '^'",
+        });
+    });
+
+    it("rejects the remaining git-ref/glob hazards naming tag_prefix and the reason", () => {
+        const invalidPrefixes: Array<[string, string]> = [
+            ["v?1", "glob"],
+            ["v[1", "glob"],
+            ["v\\1", "backslash"],
+            ["v~1", "'~'"],
+            ["v:1", "':'"],
+            ["/v", "starts with '/'"],
+            ["v/", "ends with '/'"],
+            ["v@{1}", "'@{'"],
+        ];
+        for (const [tagPrefix, reason] of invalidPrefixes) {
+            const issues = doctorIssues({ tagPrefix }).filter((issue) =>
+                issue.message.includes("tag_prefix"),
+            );
+            expect(issues).toHaveLength(1);
+            expect(issues[0].level).toBe("error");
+            expect(issues[0].message).toContain(`tag_prefix '${tagPrefix}' is invalid:`);
+            expect(issues[0].message).toContain(reason);
+        }
     });
 });
