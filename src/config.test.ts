@@ -187,6 +187,39 @@ describe("policies.sources", () => {
     it("rejects unknown sources", () => {
         expect(() => parseSources("[unknown]")).toThrowError();
     });
+
+    it("rejects duplicate sources after alias normalization (pr + pr_labels)", () => {
+        expect(() => parseSources("[pr, pr_labels]")).toThrowError(/duplicate source 'pr_labels'/);
+
+        let thrown: unknown;
+        try {
+            parseSources("[pr, pr_labels]");
+        } catch (error) {
+            thrown = error;
+        }
+        const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
+        expect(
+            issues?.some((issue) => issue.path.join(".") === "workflow.policies.sources.1"),
+        ).toBe(true);
+    });
+
+    it("rejects duplicate sources after alias normalization (issues + issues_labels)", () => {
+        expect(() => parseSources("[issues, issues_labels]")).toThrowError(
+            /duplicate source 'issues_labels'/,
+        );
+    });
+
+    it("rejects exact duplicate sources", () => {
+        expect(() => parseSources("[pr_labels, pr_labels]")).toThrowError(/duplicate source/);
+    });
+
+    it("accepts distinct sources including aliases", () => {
+        expect(parseSources("[pr_name, pr, issues]").workflow.policies.sources).toEqual([
+            "pr_name",
+            "pr_labels",
+            "issues_labels",
+        ]);
+    });
 });
 
 describe("pr_name", () => {

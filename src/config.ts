@@ -145,7 +145,27 @@ const releaseSchema = z.strictObject({
 });
 
 const policiesSchema = z.strictObject({
-    sources: z.array(source).min(1),
+    sources: z
+        .array(source)
+        .min(1)
+        .superRefine((values, ctx) => {
+            const seen = new Set<Source>();
+            const reported = new Set<Source>();
+            values.forEach((value, index) => {
+                if (seen.has(value)) {
+                    if (!reported.has(value)) {
+                        reported.add(value);
+                        ctx.addIssue({
+                            code: "custom",
+                            message: `duplicate source '${value}' in policies.sources`,
+                            path: [index],
+                        });
+                    }
+                } else {
+                    seen.add(value);
+                }
+            });
+        }),
     tag_prefix: z.string().default("v"),
     // Owner/maintainer label that explicitly bypasses versioning and release.
     skip_version_label: z.string().min(1).default("skip-version"),
