@@ -14,7 +14,7 @@ workflow:
         decision_trace_file: null
         release_notes_file: null
         changelog_file: null
-        commit_changes: true
+        apply_changes: true
     dist:
         command: npm run build
         dir: dist
@@ -120,12 +120,12 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(adapter.createTag).not.toHaveBeenCalled();
     });
 
-    it("does not write managed outputs when commit_changes is false", async () => {
+    it("does not write managed outputs when apply_changes is false", async () => {
         const noCommit: Config = {
             ...config,
             workflow: {
                 ...config.workflow,
-                files: { ...config.workflow.files, commit_changes: false },
+                files: { ...config.workflow.files, apply_changes: false },
             },
         };
         const adapter = mockAdapter();

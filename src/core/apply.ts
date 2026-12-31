@@ -131,7 +131,7 @@ export async function applyRelease(
 
     // Managed outputs follow the same write policy as version patterns: only
     // written when changes are actually committed (never in dry-run).
-    const write = files.commit_changes && !dryRun;
+    const write = files.apply_changes && !dryRun;
     const changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
     const trace = write ? deps.writeOutputs(files, plan) : [];
     if (dryRun) {
@@ -139,7 +139,7 @@ export async function applyRelease(
     }
 
     const toCommit = new Set([...changed, ...trace]);
-    if (files.commit_changes && toCommit.size > 0) {
+    if (files.apply_changes && toCommit.size > 0) {
         await adapter.commitFiles([...toCommit], `chore: release ${plan.tag}`);
     }
 

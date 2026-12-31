@@ -70,6 +70,13 @@ const versionPattern = z
     })
     .superRefine((value, ctx) => {
         if (value.mode === "regexp") {
+            if (value.replacement === undefined) {
+                ctx.addIssue({
+                    code: "custom",
+                    message: `replacement is required when mode is regexp in '${value.path}'`,
+                    path: ["replacement"],
+                });
+            }
             try {
                 new RegExp(value.pattern, safeFlags(value.flags));
             } catch {
@@ -112,7 +119,7 @@ const filesSchema = z
         decision_trace_file: z.string().nullable().default(null),
         release_notes_file: z.string().nullable().default(null),
         changelog_file: z.string().nullable().default(null),
-        commit_changes: z.boolean().default(true),
+        apply_changes: z.boolean().default(true),
     })
     .prefault({});
 

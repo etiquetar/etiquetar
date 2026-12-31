@@ -86,13 +86,13 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
                 `ambiguous version labels in source '${source}': ${conflicts.join(", ")}`,
             );
         }
-        const highest = impacts[0];
-        const impactRank = IMPACT_ORDER.indexOf(highest ?? "patch");
+        const impact = impacts[0];
+        const impactRank = IMPACT_ORDER.indexOf(impact ?? "patch");
         if (impactRank < minimum) {
             continue;
         }
-        if (highest) {
-            return { kind: "change", change: { bump: highest }, sources: [source], labels };
+        if (impact) {
+            return { kind: "change", change: { bump: impact }, sources: [source], labels };
         }
         if (formats[0]) {
             return { kind: "change", change: { format: formats[0] }, sources: [source], labels };
