@@ -18,8 +18,24 @@ const source = z
 /**
  * Reject quantifiers applied to a quantified group (e.g. `(a+)+`, `(a+){2,}`),
  * which can backtrack exponentially. Skips escaped parens and character classes.
+ * An outer quantifier that repeats the group at most once (`?`, `{0,1}`, `{1}`)
+ * is safe and does not count as nested.
  */
 const QUANTIFIER = /^[+*?]|\{\d*(?:,\d*)?\}/;
+
+function isSafeOuterQuantifier(rest: string): boolean {
+    if (rest.startsWith("?")) {
+        return true;
+    }
+    const match = /^\{(\d*)(?:,(\d*))?\}/.exec(rest);
+    if (match === null) {
+        return false;
+    }
+    if (match[2] === undefined) {
+        return match[1] !== "" && Number(match[1]) <= 1;
+    }
+    return match[2] !== "" && Number(match[2]) <= 1;
+}
 
 function hasNestedQuantifiers(pattern: string): boolean {
     let depth = 0;
@@ -52,7 +68,7 @@ function hasNestedQuantifiers(pattern: string): boolean {
             depth--;
             const rest = pattern.slice(i + 1);
             const outer = QUANTIFIER.test(rest);
-            if (inner && outer) {
+            if (inner && outer && !isSafeOuterQuantifier(rest)) {
                 return true;
             }
             if (depth > 0) {
@@ -75,33 +91,54 @@ const versionPattern = z
         replacement: z.string().optional(),
         replace_all: z.boolean().default(false),
         max_matches: z.number().int().min(1).max(100).default(1),
+        min_matches: z.number().int().min(0).max(100).default(1),
         flags: z.string().default(""),
     })
     .superRefine((value, ctx) => {
-        if (value.mode === "regexp") {
-            if (value.replacement === undefined) {
+        if (value.min_matches > value.max_matches) {
+            ctx.addIssue({
+                code: "custom",
+                message: `min_matches (${value.min_matches}) must not exceed max_matches (${value.max_matches}) in '${value.path}'`,
+                path: ["min_matches"],
+            });
+        }
+        if (value.mode === "literal") {
+            if (value.flags !== "") {
                 ctx.addIssue({
                     code: "custom",
-                    message: `replacement is required when mode is regexp in '${value.path}'`,
-                    path: ["replacement"],
+                    message: "flags are only valid when mode is regexp",
+                    path: ["flags"],
                 });
             }
+            return;
+        }
+        if (value.replacement === undefined) {
+            ctx.addIssue({
+                code: "custom",
+                message: `replacement is required when mode is regexp in '${value.path}'`,
+                path: ["replacement"],
+            });
+        }
+        if (!isValidFlags(value.flags)) {
+            ctx.addIssue({
+                code: "custom",
+                message: `invalid regexp flags '${value.flags}' in '${value.path}'`,
+                path: ["flags"],
+            });
+        } else {
             try {
-                new RegExp(value.pattern, safeFlags(value.flags));
+                new RegExp(value.pattern, value.flags);
             } catch {
                 ctx.addIssue({ code: "custom", message: `invalid regexp in '${value.path}'` });
             }
-            if (hasNestedQuantifiers(value.pattern)) {
-                ctx.addIssue({ code: "custom", message: "nested quantifiers are not allowed" });
-            }
+        }
+        if (hasNestedQuantifiers(value.pattern)) {
+            ctx.addIssue({ code: "custom", message: "nested quantifiers are not allowed" });
         }
     });
 
-function safeFlags(flags: string): string {
-    if (!/^[gimsuy]*$/.test(flags)) {
-        throw new Error(`invalid regexp flags '${flags}'`);
-    }
-    return flags;
+function isValidFlags(flags: string): boolean {
+    return /^[gimsuy]*$/.test(flags) && new Set(flags).size === flags.length;
 }
 
 const labelSchema = z.strictObject({
@@ -166,7 +203,7 @@ const policiesSchema = z.strictObject({
                 }
             });
         }),
-    tag_prefix: z.string().default("v"),
+    tag_prefix: z.string().min(1).default("v"),
     // Owner/maintainer label that explicitly bypasses versioning and release.
     skip_version_label: z.string().min(1).default("skip-version"),
 });
