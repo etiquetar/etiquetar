@@ -51,11 +51,17 @@ function jsonLines(...pages: unknown[]): string {
     return pages.map((page) => JSON.stringify(page)).join("\n");
 }
 
-/** Mock `execFile("git", args)` so stdout is returned for each command. */
+/** Mock callback-style `execFile("git", args, callback)` used by `promisify`. */
 function gitRespond(stdoutByArgs: (args: string[]) => string): void {
-    execFile.mockImplementation(async (_command: string, args: string[]) => ({
-        stdout: stdoutByArgs(args),
-    }));
+    execFile.mockImplementation(
+        (_command: string, args: string[], callback: (error: unknown, stdout: string) => void) => {
+            try {
+                callback(null, stdoutByArgs(args));
+            } catch (error) {
+                callback(error, "");
+            }
+        },
+    );
 }
 
 function gitCalls(): string[][] {
@@ -234,7 +240,10 @@ describe("createGhAdapter", () => {
 
     describe("createTag", () => {
         it("creates and pushes a new tag", async () => {
-            gitRespond(() => "");
+            gitRespond((args) => {
+                if (args[0] === "rev-parse") throw new Error("no such tag");
+                return "";
+            });
 
             await createGhAdapter().createTag("v1.2.3", "abc123");
 
