@@ -1,6 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { packDist } from "../adapters/gh.js";
 import { type Config, parseConfigDocument } from "../config.js";
 import { type ApplyDeps, applyRelease, checkPr } from "./apply.js";
+import { applyVersionPatterns, writeOutputs } from "./files.js";
 import { VersionChangeError } from "./plan.js";
 import type { PlatformAdapter } from "./types.js";
 
@@ -313,6 +318,75 @@ describe("applyRelease with mocked adapter and deps", () => {
         const result = await applyRelease(prNameConfig, adapter, 42, {}, mockDeps());
         expect(adapter.getIssue).not.toHaveBeenCalled();
         expect(result.plan?.sources).toEqual(["pr_name"]);
+    });
+});
+
+describe("applyRelease rollback with real files", () => {
+    let dir: string;
+
+    beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), "etiquetar-apply-rollback-"));
+    });
+
+    afterEach(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
+
+    it("restores pattern and managed files and deletes new files when dist commands fail", async () => {
+        const pkgPath = join(dir, "package.json");
+        const pkgBefore = '{"version": "1.2.3"}\n';
+        writeFileSync(pkgPath, pkgBefore);
+        const changelogPath = join(dir, "CHANGELOG.md");
+        const changelogBefore = "# Changelog\n\nold entry\n";
+        writeFileSync(changelogPath, changelogBefore);
+        const tracePath = join(dir, "DECISION.md");
+        const notesPath = join(dir, "out", "RELEASE_NOTES.md");
+
+        const rollbackConfig: Config = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                files: {
+                    ...config.workflow.files,
+                    version_patterns: [
+                        {
+                            path: pkgPath,
+                            mode: "literal",
+                            pattern: "1.2.3",
+                            replacement: "{version}",
+                            replace_all: false,
+                            max_matches: 1,
+                            flags: "",
+                        },
+                    ],
+                    decision_trace_file: tracePath,
+                    release_notes_file: notesPath,
+                    changelog_file: changelogPath,
+                },
+            },
+        };
+        const adapter = mockAdapter();
+        const deps: ApplyDeps = {
+            runDistCommands: vi.fn(() => {
+                throw new Error("dist build failed");
+            }),
+            packDist,
+            applyVersionPatterns,
+            writeOutputs,
+        };
+
+        await expect(applyRelease(rollbackConfig, adapter, 42, {}, deps)).rejects.toThrow(
+            "dist build failed",
+        );
+
+        expect(deps.runDistCommands).toHaveBeenCalledWith("npm run build");
+        expect(readFileSync(pkgPath, "utf8")).toBe(pkgBefore);
+        expect(readFileSync(changelogPath, "utf8")).toBe(changelogBefore);
+        expect(existsSync(tracePath)).toBe(false);
+        expect(existsSync(notesPath)).toBe(false);
+        expect(adapter.commitFiles).not.toHaveBeenCalled();
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(adapter.createRelease).not.toHaveBeenCalled();
     });
 });
 
