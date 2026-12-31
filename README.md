@@ -30,7 +30,7 @@ jobs:
             - uses: actions/checkout@v6
               with:
                   fetch-depth: 0
-            - uses: etiquetar/etiquetar@v3
+            - uses: etiquetar/etiquetar@v4
               with:
                   config: docs/etiquetar.yml
 ```
@@ -60,7 +60,7 @@ and is delegated to `@etiquetar/etiquetar-semver`.
 | `label`          | yes                | `major`/`minor`/`patch` impact label names (all three required, non-empty).                                                                                             |
 | `release`        | yes                | `release_at` is required (see below); `labels` (format → label name) defaults to `{}`.                                                                                  |
 | `policies`       | yes                | `sources` required (min 1); `tag_prefix` defaults to `"v"`; `skip_version_label` defaults to `"skip-version"`.                                                          |
-| `pr_title`        | no (defaults `{}`) | `major`/`minor`/`patch` title-pattern lists, each default `[]`.                                                                                                         |
+| `pr_title`       | no (defaults `{}`) | `major`/`minor`/`patch` title-pattern lists, each default `[]`.                                                                                                         |
 | `files`          | no (defaults `{}`) | `version_patterns` default `[]`; managed outputs default `null`; `apply_changes` default `true`.                                                                        |
 | `dist`           | no (defaults `{}`) | `command` and `dir` default `null`.                                                                                                                                     |
 | `publish`        | no (defaults `{}`) | `create_tag`/`create_release` default `true`, `dry_run` default `false`, `pr_comment` default `true`, `pr_comment_marker` default `<!-- etiquetar:release-summary -->`. |
@@ -283,14 +283,14 @@ always block on errors.
 
 ## GitHub Action
 
-`uses: etiquetar/etiquetar@v3` references a git ref (the moving major tag),
+`uses: etiquetar/etiquetar@v4` references a git ref (the moving major tag),
 not the npm package. The composite action builds itself at runtime on every
 run: `actions/setup-node@v6` provisions Node 22, then
 `npm ci && npm run build` runs in the action directory (this needs network
 access; `dist/` is not committed), and the built entrypoint runs from your
 workspace. It therefore requires a Linux runner (`bash`, `/bin/sh`, `tar`;
 `gh` and `git` are preinstalled on GitHub runners). Maintainers: the moving
-`v3` tag is _not_ moved by this repo's `publish.yml` (which only creates the
+`v4` tag is _not_ moved by this repo's `publish.yml` (which only creates the
 `v<version>` release) — point it at the latest release commit manually.
 
 You do not need to configure a git identity: the action supplies a fallback
@@ -391,7 +391,7 @@ If downstream workflows must run on the bump commit/tag, pass a PAT both as
   with:
       fetch-depth: 0
       token: ${{ secrets.PAT }}
-- uses: etiquetar/etiquetar@v3
+- uses: etiquetar/etiquetar@v4
   with:
       config: docs/etiquetar.yml
       github_token: ${{ secrets.PAT }}
