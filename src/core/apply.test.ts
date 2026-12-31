@@ -36,15 +36,17 @@ version:
 
 function mockAdapter(labels: string[] = ["feature"], skipAuthorized = false) {
     return {
-        getPullRequest: vi.fn(async (): Promise<PullRequest> => ({
-            number: 42,
-            title: "Add feature",
-            labels,
-            body: "",
-            merged: true,
-            closesIssues: [] as number[],
-            mergeSha: undefined,
-        })),
+        getPullRequest: vi.fn(
+            async (): Promise<PullRequest> => ({
+                number: 42,
+                title: "Add feature",
+                labels,
+                body: "",
+                merged: true,
+                closesIssues: [] as number[],
+                mergeSha: undefined,
+            }),
+        ),
         getIssue: vi.fn(async (number: number) => ({
             number,
             title: "Issue",

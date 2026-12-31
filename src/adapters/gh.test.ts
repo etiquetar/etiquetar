@@ -660,7 +660,7 @@ describe("createGhAdapter", () => {
         it("resolves true when git merge-base --is-ancestor exits 0", async () => {
             gitRespond(() => "");
 
-            await expect(createGhAdapter().isAncestor("anc123", "desc456")).resolves.toBe(true);
+            await expect(createGhAdapter().isAncestor?.("anc123", "desc456")).resolves.toBe(true);
             expect(gitCalls()).toEqual([["merge-base", "--is-ancestor", "anc123", "desc456"]]);
         });
 
@@ -669,7 +669,7 @@ describe("createGhAdapter", () => {
                 throw new Error("exit code 1");
             });
 
-            await expect(createGhAdapter().isAncestor("anc123", "desc456")).resolves.toBe(false);
+            await expect(createGhAdapter().isAncestor?.("anc123", "desc456")).resolves.toBe(false);
             expect(gitCalls()).toEqual([["merge-base", "--is-ancestor", "anc123", "desc456"]]);
         });
     });
