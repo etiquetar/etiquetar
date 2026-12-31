@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseConfigDocument, type Source } from "./config.js";
+import { expandPrTitlePattern, parseConfigDocument, type Source } from "./config.js";
 
 const baseWorkflow = `    label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: null }
@@ -537,6 +537,33 @@ patch: ["^fix"]
         expect(parsePrTitle('patch: ["(a+)?"]').workflow.pr_title.patch).toEqual(["(a+)?"]);
         expect(parsePrTitle('patch: ["(a+){0,1}"]').workflow.pr_title.patch).toEqual(["(a+){0,1}"]);
         expect(parsePrTitle('patch: ["(a+){1}"]').workflow.pr_title.patch).toEqual(["(a+){1}"]);
+    });
+});
+
+describe("pr_title plain prefixes", () => {
+    it("expands plain prefixes into Conventional Commits regexes", () => {
+        const config = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: patch }
+    policies: { sources: [pr_title] }
+    pr_title:
+        major: ["!", "breaking"]
+        minor: ["feat"]
+        patch: ["fix"]
+version: {}
+`);
+        expect(config.workflow.pr_title.major).toEqual([
+            "^(?:[a-z]+(?:\\([^)]*\\))?)?!:",
+            "^breaking(?:\\([^)]*\\))?:",
+        ]);
+        expect(config.workflow.pr_title.minor).toEqual(["^feat(?:\\([^)]*\\))?:"]);
+        expect(config.workflow.pr_title.patch).toEqual(["^fix(?:\\([^)]*\\))?:"]);
+    });
+
+    it("keeps regex strings unchanged", () => {
+        const raw = "^feat(\\([^)]*\\))?:";
+        expect(expandPrTitlePattern(raw)).toBe(raw);
     });
 });
 

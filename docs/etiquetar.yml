@@ -78,7 +78,14 @@ workflow:
     # VersionChangeError, and release_at may still keep a below-minimum
     # impact from authorizing a release. The matched pattern strings
     # themselves (deduplicated) are the evidence labels recorded for a
-    # `pr_title` decision. Conventional commits example:
+    # `pr_title` decision. Plain prefixes are expanded to Conventional Commits
+    # patterns (`feat` matches `feat:`, `feat(scope):` and `feat!:`; `!` matches
+    # any breaking type). Raw regexes are also accepted:
+    # pr_title:
+    #     major: ['!', 'breaking']
+    #     minor: ['feat']
+    #     patch: ['fix']
+    # Equivalent regexes:
     # pr_title:
     #     major: ['^[a-z]+(\([^)]*\))?!:']
     #     minor: ['^feat(\([^)]*\))?:']
