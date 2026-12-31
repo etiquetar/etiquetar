@@ -69,7 +69,7 @@ describe("parseJsonLines", () => {
     });
 
     it("keeps escaped newlines inside JSON strings intact", () => {
-        const first = JSON.stringify({ id: 1, body: "line one\\nline two" });
+        const first = JSON.stringify({ id: 1, body: "line one\nline two" });
         const output = `${first}\n${JSON.stringify({ id: 2, body: "plain" })}`;
         expect(parseJsonLines(output)).toEqual([
             { id: 1, body: "line one\nline two" },
@@ -80,11 +80,11 @@ describe("parseJsonLines", () => {
 
 describe("createGhAdapter", () => {
     it("never passes --slurp together with --jq and accumulates multi-page JSON lines", async () => {
-        const timeline = jsonLines(
+        const timeline = JSON.stringify([
             { event: "labeled", label: { name: "skip-version" }, actor: { login: "alice" } },
             { event: "commented" },
             { event: "labeled", label: { name: "skip-version" }, actor: { login: "bob" } },
-        );
+        ]);
         const labels = jsonLines("feature", "skip-version");
         ghRespond((args) => {
             if (args.includes("/timeline")) return timeline;
@@ -104,14 +104,14 @@ describe("createGhAdapter", () => {
     });
 
     it("does not interpolate invalid actor logins into the collaborators URL", async () => {
-        const timeline = jsonLines(
+        const timeline = JSON.stringify([
             {
                 event: "labeled",
                 label: { name: "skip-version" },
                 actor: { login: "../../issues/1/comments?x=1#bad" },
             },
             { event: "labeled", label: { name: "skip-version" }, actor: { login: "valid-user" } },
-        );
+        ]);
         ghRespond((args) => {
             if (args.includes("/timeline")) return timeline;
             if (args.includes("/labels")) return '"skip-version"';
@@ -136,7 +136,7 @@ describe("createGhAdapter", () => {
             { id: 2, body: "<!-- etiquetar --> old" },
             { id: 3, body: "another" },
         );
-        ghRespond((args) => (args.includes("/comments") ? comments : ""));
+        ghRespond((args) => (args.includes("issues/42/comments") ? comments : ""));
 
         await createGhAdapter().postPrComment(42, "<!-- etiquetar -->", "new body");
         const calls = ghCalls();
@@ -160,7 +160,7 @@ describe("createGhAdapter", () => {
 
     it("creates a comment when no marker comment exists", async () => {
         const comments = jsonLines({ id: 1, body: "unrelated" }, { id: 2, body: "other" });
-        ghRespond((args) => (args.includes("/comments") ? comments : ""));
+        ghRespond((args) => (args.includes("issues/42/comments") ? comments : ""));
 
         await createGhAdapter().postPrComment(42, "<!-- etiquetar -->", "new body");
         const calls = ghCalls();
