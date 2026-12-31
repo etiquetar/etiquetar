@@ -84,13 +84,14 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
             }
             if (pattern.replace_all) {
                 matches = source.split(needle).length - 1;
-                result = source.replaceAll(needle, replacement);
+                result = source.replaceAll(needle, () => replacement);
             } else {
                 matches = source.includes(needle) ? 1 : 0;
-                result = source.replace(needle, replacement);
+                result = source.replace(needle, () => replacement);
             }
         } else {
-            const regex = new RegExp(expandRegexp(pattern.pattern, version), patternFlags(pattern.replace_all, pattern.flags));
+            const flags = patternFlags(pattern.replace_all, pattern.flags);
+            const regex = new RegExp(expandRegexp(pattern.pattern, version), flags);
             result = source.replace(regex, () => {
                 matches++;
                 return replacement;
@@ -145,7 +146,8 @@ export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan):
         written.push(files.release_notes_file);
     }
     if (files.changelog_file) {
-        const updated = prependChangelogEntry(readChangelog(files.changelog_file), plan.version, plan.notes);
+        const previous = readChangelog(files.changelog_file);
+        const updated = prependChangelogEntry(previous, plan.version, plan.notes);
         writeText(files.changelog_file, updated);
         written.push(files.changelog_file);
     }

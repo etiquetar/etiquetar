@@ -1,0 +1,131 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parseConfigDocument } from "../config.js";
+import { doctor } from "./doctor.js";
+import { applyVersionPatterns, planSummary, writeOutputs } from "./files.js";
+import type { ReleasePlan } from "./plan.js";
+
+const plan: ReleasePlan = {
+    current: "1.2.3",
+    version: "1.3.0",
+    tag: "v1.3.0",
+    change: { bump: "minor" },
+    sources: ["pr"],
+    labels: ["feature"],
+    released: true,
+    notes: "## Add feature (#42)",
+};
+
+let dir: string;
+
+beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "etiquetar-core-"));
+});
+
+afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+});
+
+function filesConfig(body: string) {
+    return parseConfigDocument(body).workflow.files;
+}
+
+describe("applyVersionPatterns", () => {
+    it("replaces only the first literal match when replace_all is false", () => {
+        const path = join(dir, "package.json");
+        writeFileSync(path, '{"version": "1.0.0", "other": "1.0.0"}\n');
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: {}
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${path}
+          mode: literal
+          pattern: "1.0.0"
+          replacement: "{version}"
+          replace_all: false
+          max_matches: 1
+`);
+        expect(applyVersionPatterns(files, "1.3.0")).toEqual([path]);
+        expect(readFileSync(path, "utf8")).toBe('{"version": "1.3.0", "other": "1.0.0"}\n');
+    });
+
+    it("dedupes the g flag and escapes version metacharacters in regexp expansion", () => {
+        const path = join(dir, "package.json");
+        writeFileSync(path, "version: 1.0.0+build\n");
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: {}
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${path}
+          mode: regexp
+          pattern: "1\\\\.0\\\\.0\\\\+build"
+          replacement: "{version}"
+          flags: g
+          replace_all: true
+          max_matches: 2
+`);
+        expect(applyVersionPatterns(files, "2.0.0+rc.1")).toEqual([path]);
+        expect(readFileSync(path, "utf8")).toBe("version: 2.0.0+rc.1\n");
+    });
+});
+
+describe("writeOutputs", () => {
+    it("is idempotent for the same version heading and shares planSummary", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        const trace = join(dir, "trace.json");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: {}
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: trace,
+            release_notes_file: null,
+        };
+        expect(writeOutputs(files, plan)).toEqual([trace, changelog]);
+        const first = readFileSync(changelog, "utf8");
+        expect(first).toContain("## 1.3.0\n\n## Add feature (#42)");
+        expect(writeOutputs(files, plan)).toEqual([trace, changelog]);
+        expect(readFileSync(changelog, "utf8")).toBe(first);
+        expect(JSON.parse(readFileSync(trace, "utf8"))).toEqual(planSummary(plan));
+    });
+});
+
+describe("doctor", () => {
+    it("reuses version pattern validation and reports skip-label collisions", () => {
+        const path = join(dir, "package.json");
+        writeFileSync(path, "{}");
+        const config = parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: patch, labels: {} }
+    policies: { sources: [pr], skip_version_label: breaking, tag_prefix: "v 1" }
+    files:
+        decision_trace_file: ${path}
+        version_patterns:
+            - path: ${path}
+              mode: literal
+              pattern: "1.0.0"
+    dist: { dir: dist }
+    publish: { create_tag: true, create_release: true }
+version: {}
+`);
+        const messages = doctor(config).map((d) => d.message);
+        expect(messages).toContain(
+            `version_patterns path '${path}' overlaps a managed output`,
+        );
+        expect(messages).toContain(
+            "skip_version_label 'breaking' collides with an impact or release label",
+        );
+        expect(messages).toContain("tag_prefix 'v 1' contains whitespace");
+        expect(messages).toContain("dist.dir without dist.command may pack a stale directory");
+    });
+});

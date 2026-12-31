@@ -111,11 +111,13 @@ export async function applyRelease(
             }
             decisionMissing = true;
         } else {
-            throw latest
-                ? new Error(
-                      `invalid latest tag '${latest.name}' for tag_prefix '${prefix}': ${error instanceof Error ? error.message : String(error)}`,
-                  )
-                : error;
+            if (latest) {
+                const detail = error instanceof Error ? error.message : String(error);
+                throw new Error(
+                    `invalid latest tag '${latest.name}' for tag_prefix '${prefix}': ${detail}`,
+                );
+            }
+            throw error;
         }
     }
 
@@ -129,9 +131,9 @@ export async function applyRelease(
 
     // Managed outputs follow the same write policy as version patterns: only
     // written when changes are actually committed (never in dry-run).
-    const changed = files.commit_changes && !dryRun ? deps.applyVersionPatterns(files, plan.version) : [];
-    const trace =
-        files.commit_changes && !dryRun ? deps.writeOutputs(files, plan) : [];
+    const write = files.commit_changes && !dryRun;
+    const changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
+    const trace = write ? deps.writeOutputs(files, plan) : [];
     if (dryRun) {
         return { plan, diagnostics, skipped: true, skipReason: "dry-run" };
     }
@@ -152,7 +154,11 @@ export async function applyRelease(
         }
     }
 
-    const sha = latest?.sha || (await adapter.getHeadSha());
+    // Tag the newly pushed commit when files changed; otherwise reuse the latest tag's SHA.
+    const sha =
+        toCommit.size > 0
+            ? await adapter.getHeadSha()
+            : (latest?.sha ?? (await adapter.getHeadSha()));
     if (publish.create_tag) {
         await adapter.createTag(plan.tag, sha);
     }

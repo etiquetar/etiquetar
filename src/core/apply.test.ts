@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Config } from "../config.js";
-import { parseConfigDocument } from "../config.js";
+import { type Config, parseConfigDocument } from "../config.js";
 import { type ApplyDeps, applyRelease, checkPr } from "./apply.js";
 import { VersionChangeError } from "./plan.js";
 import type { PlatformAdapter } from "./types.js";
@@ -56,7 +55,7 @@ function mockDeps(): ApplyDeps {
         runDistCommands: vi.fn(),
         packDist: vi.fn(() => "/tmp/opencode/dist-1.3.0-dist.tar.gz"),
         applyVersionPatterns: vi.fn(() => ["package.json"]),
-        writeOutputs: vi.fn(() => []),
+        writeOutputs: vi.fn(() => ["DECISION.md"]),
     };
 }
 
@@ -70,7 +69,10 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(result.plan?.tag).toBe("v1.3.0");
         expect(deps.writeOutputs).toHaveBeenCalledOnce();
         expect(deps.applyVersionPatterns).toHaveBeenCalledWith(config.workflow.files, "1.3.0");
-        expect(adapter.commitFiles).toHaveBeenCalledWith(["package.json"], "chore: release v1.3.0");
+        expect(adapter.commitFiles).toHaveBeenCalledWith(
+            ["package.json", "DECISION.md"],
+            "chore: release v1.3.0",
+        );
         expect(deps.runDistCommands).toHaveBeenCalledWith("npm run build");
         expect(deps.packDist).toHaveBeenCalledWith("dist", "1.3.0");
         expect(adapter.createTag).toHaveBeenCalledWith("v1.3.0", "def");
@@ -82,12 +84,25 @@ describe("applyRelease with mocked adapter and deps", () => {
         });
     });
 
-    it("skips release creation when skipRelease is set", async () => {
+    it("tags latest.sha when no files were committed", async () => {
+        const adapter = mockAdapter();
+        const deps = mockDeps();
+        deps.applyVersionPatterns.mockReturnValueOnce([]);
+        deps.writeOutputs.mockReturnValueOnce([]);
+        await applyRelease(config, adapter, 42, {}, deps);
+        expect(adapter.commitFiles).not.toHaveBeenCalled();
+        expect(adapter.createTag).toHaveBeenCalledWith("v1.3.0", "abc");
+        expect(adapter.getHeadSha).not.toHaveBeenCalled();
+    });
+
+    it("skips release creation and dist build when skipRelease is set", async () => {
         const adapter = mockAdapter();
         const deps = mockDeps();
         await applyRelease(config, adapter, 42, { skipRelease: true }, deps);
         expect(adapter.createTag).toHaveBeenCalledOnce();
         expect(adapter.createRelease).not.toHaveBeenCalled();
+        expect(deps.runDistCommands).not.toHaveBeenCalled();
+        expect(deps.packDist).not.toHaveBeenCalled();
     });
 
     it("writes nothing in dry-run", async () => {
@@ -95,9 +110,28 @@ describe("applyRelease with mocked adapter and deps", () => {
         const deps = mockDeps();
         const result = await applyRelease(config, adapter, 42, { dry_run: true }, deps);
         expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("dry-run");
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
+        expect(deps.applyVersionPatterns).not.toHaveBeenCalled();
         expect(adapter.commitFiles).not.toHaveBeenCalled();
         expect(deps.runDistCommands).not.toHaveBeenCalled();
         expect(adapter.createTag).not.toHaveBeenCalled();
+    });
+
+    it("does not write managed outputs when commit_changes is false", async () => {
+        const noCommit: Config = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                files: { ...config.workflow.files, commit_changes: false },
+            },
+        };
+        const adapter = mockAdapter();
+        const deps = mockDeps();
+        await applyRelease(noCommit, adapter, 42, {}, deps);
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
+        expect(deps.applyVersionPatterns).not.toHaveBeenCalled();
+        expect(adapter.commitFiles).not.toHaveBeenCalled();
     });
 
     it("tolerates missing labels in dry-run but fails otherwise", async () => {
@@ -116,9 +150,63 @@ describe("applyRelease with mocked adapter and deps", () => {
         const deps = mockDeps();
         const result = await applyRelease(config, adapter, 42, {}, deps);
         expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("skip-label");
         expect(result.plan).toBeUndefined();
         expect(adapter.createTag).not.toHaveBeenCalled();
         expect(deps.writeOutputs).not.toHaveBeenCalled();
+    });
+
+    it("rejects an unmerged PR", async () => {
+        const adapter = mockAdapter();
+        adapter.getPullRequest.mockResolvedValueOnce({
+            number: 42,
+            title: "Add feature",
+            labels: ["feature"],
+            body: "",
+            merged: false,
+            closesIssues: [],
+        });
+        await expect(applyRelease(config, adapter, 42, {}, mockDeps())).rejects.toThrow(
+            /not merged/,
+        );
+    });
+
+    it("fails up front on create_release without create_tag", async () => {
+        const invalid: Config = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                publish: { ...config.workflow.publish, create_tag: false },
+            },
+        };
+        const adapter = mockAdapter();
+        const deps = mockDeps();
+        const result = await applyRelease(invalid, adapter, 42, {}, deps);
+        expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("doctor");
+        expect(adapter.getPullRequest).not.toHaveBeenCalled();
+    });
+
+    it("reports an invalid latest tag clearly", async () => {
+        const adapter = mockAdapter();
+        adapter.getLatestTag.mockResolvedValueOnce({ name: "vnot-a-version", sha: "abc" });
+        await expect(applyRelease(config, adapter, 42, {}, mockDeps())).rejects.toThrow(
+            /invalid latest tag 'vnot-a-version'/,
+        );
+    });
+
+    it("skips collecting issues when issues is not a policy source", async () => {
+        const adapter = mockAdapter();
+        adapter.getPullRequest.mockResolvedValueOnce({
+            number: 42,
+            title: "Add feature",
+            labels: ["feature"],
+            body: "",
+            merged: true,
+            closesIssues: [7],
+        });
+        await applyRelease(config, adapter, 42, {}, mockDeps());
+        expect(adapter.getIssue).not.toHaveBeenCalled();
     });
 });
 
@@ -131,5 +219,20 @@ describe("checkPr with mocked adapter", () => {
             "<!-- etiquetar:release-summary -->",
             expect.not.stringContaining("1.3.0"),
         );
+    });
+
+    it("does not post a comment when doctor finds errors and doctor is enabled", async () => {
+        const invalid: Config = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                publish: { ...config.workflow.publish, create_tag: false },
+            },
+        };
+        const adapter = mockAdapter();
+        const result = await checkPr(invalid, adapter, 42, { doctor: true, prComment: true });
+        expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("doctor");
+        expect(adapter.postPrComment).not.toHaveBeenCalled();
     });
 });
