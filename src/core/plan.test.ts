@@ -149,6 +149,14 @@ version:
             labels: ["breaking"],
         });
         expect(
+            decideChange(config, { pr: pr(["feature", "Feature", "FEATURE"]), issues: [] }, false),
+        ).toEqual({
+            kind: "change",
+            change: { bump: "minor" },
+            sources: ["pr"],
+            labels: ["feature"],
+        });
+        expect(
             decideChange(
                 config,
                 { pr: pr(["release:rc", "Release:RC", "RELEASE:RC"]), issues: [] },
