@@ -22,7 +22,7 @@ const loadConfig = vi.fn(
         workflow: {
             label: { major: "breaking", minor: "feature", patch: "fix" },
             release: { release_at: null, labels: {} },
-            pr_name: { major: [], minor: [], patch: [] },
+            pr_title: { major: [], minor: [], patch: [] },
             policies: {
                 sources: ["pr_labels"],
                 tag_prefix: "v",
