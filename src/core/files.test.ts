@@ -471,6 +471,58 @@ files: {}
         );
     });
 
+    it("includes the commit body indented under the default entry template", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "# Changelog\n", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        writeOutputs(files, plan, {
+            entries: [
+                {
+                    commitTitle: "feat: add check (#42)",
+                    commitUrl: "https://x/commit/aaa",
+                    commitMsg: "First line\nSecond line",
+                },
+            ],
+        });
+        expect(readFileSync(changelog, "utf8")).toBe(
+            "# Changelog\n\n## 1.3.0\n\n" +
+                "- [feat: add check (#42)](https://x/commit/aaa)\n" +
+                "  First line\n  Second line\n",
+        );
+    });
+
+    it("omits the commit body line when the commit has no message body", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "# Changelog\n", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        writeOutputs(files, plan, {
+            entries: [{ commitTitle: "feat: add check (#42)", commitUrl: "https://x/commit/aaa" }],
+        });
+        expect(readFileSync(changelog, "utf8")).toBe(
+            "# Changelog\n\n## 1.3.0\n\n- [feat: add check (#42)](https://x/commit/aaa)\n",
+        );
+    });
+
     it("does not duplicate an existing CRLF entry in a BOM changelog", () => {
         const changelog = join(dir, "CHANGELOG.md");
         const content = "\uFEFF# Changelog\r\n\r\n## 1.3.0\r\n\r\n## Add feature (#42)\r\n";
