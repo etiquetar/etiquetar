@@ -777,4 +777,16 @@ describe("collectIssues", () => {
         ]);
         expect(readIssue.mock.calls.map(([n]) => n)).toEqual([7, 8]);
     });
+
+    it("rethrows transient failures instead of tolerating them", async () => {
+        const failing = pr(["feature"]);
+        failing.closesIssues = [7, 8];
+        const readIssue = vi.fn(async (number: number) => {
+            if (number === 8) {
+                throw new Error("API rate limit exceeded");
+            }
+            return { number, title: `Issue ${number}`, labels: [] };
+        });
+        await expect(collectIssues(failing, readIssue)).rejects.toThrow(/rate limit/i);
+    });
 });

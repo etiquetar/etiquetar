@@ -169,7 +169,7 @@ function prependChangelogEntry(previous: string, version: string, notes: string)
         .split("\n")
         .join(eol);
     const entry = `## ${version}${eol}${eol}${normalizedNotes}${eol}`;
-    const heading = /^# Changelog[ \t]*(?:\r\n|\n)/;
+    const heading = /^# Changelog[ \t]*(?:\r\n|\n|$)/;
     if (heading.test(body)) {
         return bom + body.replace(heading, (match) => `${match}${eol}${entry}${eol}`);
     }

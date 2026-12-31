@@ -238,7 +238,8 @@ export function planRelease(
 
 /**
  * Collect issue signals closed by the PR, with bounded concurrency. A single
- * inaccessible or deleted issue is skipped rather than failing the whole plan.
+ * not-found issue is skipped rather than failing the whole plan; any other
+ * failure (rate limit, auth, network, ...) is rethrown.
  */
 export async function collectIssues(
     pr: PullRequest,
@@ -253,6 +254,12 @@ export async function collectIssues(
         for (const result of batch) {
             if (result.status === "fulfilled") {
                 results.push(result.value);
+            } else {
+                const message =
+                    result.reason instanceof Error ? result.reason.message : String(result.reason);
+                if (!/not found|HTTP 404|Could not resolve/i.test(message)) {
+                    throw result.reason;
+                }
             }
         }
     }

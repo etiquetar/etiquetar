@@ -7,6 +7,8 @@ import type { Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js"
 
 const execFileAsync = promisify(execFile);
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const VERSION_SUFFIX =
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 /** Parse newline-delimited JSON output from `gh api --paginate --jq`. */
 export function parseJsonLines(output: string): unknown[] {
@@ -128,10 +130,12 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async getLatestTag(prefix: string): Promise<Tag | undefined> {
-            const tags = (await git(["tag", "--list", `${prefix}*`, "--sort=-v:refname"])).split(
-                "\n",
+            const tags = (await git(["tag", "--list", "--sort=-v:refname"]))
+                .split("\n")
+                .filter(Boolean);
+            const name = tags.find(
+                (tag) => tag.startsWith(prefix) && VERSION_SUFFIX.test(tag.slice(prefix.length)),
             );
-            const name = tags.find(Boolean);
             if (!name) {
                 return undefined;
             }
@@ -171,7 +175,18 @@ export function createGhAdapter(): PlatformAdapter {
             const target = label.toLowerCase();
             const matchesLabel = (event: TimelineEvent): boolean =>
                 event.label?.name?.toLowerCase() === target;
-            if (!timeline.some((event) => event.event === "labeled" && matchesLabel(event))) {
+            const lastForLabel = [...timeline]
+                .reverse()
+                .find(
+                    (event) =>
+                        (event.event === "labeled" || event.event === "unlabeled") &&
+                        matchesLabel(event),
+                );
+            if (lastForLabel?.event !== "labeled") {
+                return false;
+            }
+            const actor = lastForLabel.actor?.login;
+            if (actor === undefined || !GITHUB_LOGIN.test(actor)) {
                 return false;
             }
             let labels: string[];
@@ -190,30 +205,18 @@ export function createGhAdapter(): PlatformAdapter {
             if (!labels.some((name) => name.toLowerCase() === target)) {
                 return false;
             }
-            const actors = new Set(
-                timeline
-                    .filter((event) => event.event === "labeled" && matchesLabel(event))
-                    .map((event) => event.actor?.login)
-                    .filter(
-                        (actor): actor is string => actor !== undefined && GITHUB_LOGIN.test(actor),
-                    ),
-            );
-            for (const actor of actors) {
-                try {
-                    const permission = await gh([
-                        "api",
-                        `repos/{owner}/{repo}/collaborators/${encodeURIComponent(actor)}/permission`,
-                        "--jq",
-                        ".permission",
-                    ]);
-                    if (permission === "admin" || permission === "maintain") {
-                        return true;
-                    }
-                } catch {
-                    // Not a collaborator (or 404); check remaining actors.
-                }
+            try {
+                const permission = await gh([
+                    "api",
+                    `repos/{owner}/{repo}/collaborators/${encodeURIComponent(actor)}/permission`,
+                    "--jq",
+                    ".permission",
+                ]);
+                return permission === "admin" || permission === "maintain";
+            } catch {
+                // Not a collaborator (or 404).
+                return false;
             }
-            return false;
         },
 
         async commitFiles(paths: string[], message: string): Promise<void> {
@@ -236,7 +239,16 @@ export function createGhAdapter(): PlatformAdapter {
                     "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                 );
             }
-            await git([...identity, "commit", "-m", message, "--", ...paths]);
+            try {
+                await git([...identity, "commit", "-m", message, "--", ...paths]);
+            } catch (error) {
+                try {
+                    await git(["reset", "-q", "--", ...paths]);
+                } catch {
+                    // Best-effort unstage; never mask the commit error.
+                }
+                throw error;
+            }
             try {
                 await git(["push", "origin", "HEAD"]);
             } catch (error) {

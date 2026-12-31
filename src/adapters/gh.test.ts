@@ -152,10 +152,13 @@ describe("createGhAdapter", () => {
             expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
         }
         expect(
+            calls.some((args) => args.some((arg) => arg.includes("/collaborators/bob/permission"))),
+        ).toBe(true);
+        expect(
             calls.some((args) =>
                 args.some((arg) => arg.includes("/collaborators/alice/permission")),
             ),
-        ).toBe(true);
+        ).toBe(false);
     });
 
     it("uses literal issue paths for timeline/labels, with no {number} placeholder or -f number=", async () => {
@@ -243,6 +246,134 @@ describe("createGhAdapter", () => {
         for (const args of calls) {
             expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
         }
+    });
+
+    it("rejects when an outsider labeled last after an admin", async () => {
+        const timeline = JSON.stringify([
+            [
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "outsider" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            if (args.some((arg) => arg.includes("/collaborators/admin-user/"))) return "admin";
+            return "read";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(false);
+        const calls = ghCalls();
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/outsider/permission")),
+            ),
+        ).toBe(true);
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/admin-user/permission")),
+            ),
+        ).toBe(false);
+    });
+
+    it("accepts when an admin labeled last after an outsider", async () => {
+        const timeline = JSON.stringify([
+            [
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "outsider" },
+                },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            if (args.some((arg) => arg.includes("/collaborators/admin-user/"))) return "admin";
+            return "read";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        const calls = ghCalls();
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/admin-user/permission")),
+            ),
+        ).toBe(true);
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/outsider/permission")),
+            ),
+        ).toBe(false);
+    });
+
+    it("rejects when the label was unlabeled last, even by an outsider after an admin", async () => {
+        const timeline = JSON.stringify([
+            [
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
+                {
+                    event: "unlabeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "outsider" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(false);
+        expect(ghCalls().some((args) => args.some((arg) => arg.includes("/collaborators/")))).toBe(
+            false,
+        );
+    });
+
+    it("rejects when the last labeled event has an invalid actor login", async () => {
+        const timeline = JSON.stringify([
+            [
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "../../issues/1/comments?x=1#bad" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(false);
+        const calls = ghCalls();
+        expect(calls.some((args) => args.some((arg) => arg.includes("/collaborators/")))).toBe(
+            false,
+        );
+        expect(calls.some((args) => args.some((arg) => arg.includes("?x=1")))).toBe(false);
     });
 
     it("PATCHes an existing marker comment across multiple pages", async () => {
@@ -383,6 +514,78 @@ describe("createGhAdapter", () => {
                     "dist/b.tar.gz",
                 ],
             ]);
+        });
+    });
+
+    describe("getLatestTag", () => {
+        it("lists all tags and picks the first with a version suffix for the prefix", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "nightly\nv2\nv1.10.0\nv1.2.3\nrelease-9.9.9";
+                if (args[0] === "rev-list") return "abc123";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toEqual({
+                name: "v1.10.0",
+                sha: "abc123",
+            });
+            expect(gitCalls()).toEqual([
+                ["tag", "--list", "--sort=-v:refname"],
+                ["rev-list", "-n", "1", "v1.10.0"],
+            ]);
+        });
+
+        it("accepts prerelease and build suffixes", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v1.3.0-rc.1+build.5\nv1.2.3";
+                if (args[0] === "rev-list") return "def456";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toEqual({
+                name: "v1.3.0-rc.1+build.5",
+                sha: "def456",
+            });
+        });
+
+        it("ignores tags whose suffix is not valid semver", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v01.2.3\nv1.2\nv1.2.3.4\nv1.2.3-\nvx.y.z";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toBeUndefined();
+            expect(gitCalls()).toEqual([["tag", "--list", "--sort=-v:refname"]]);
+        });
+
+        it("requires the remainder after the prefix to be the version", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v1.2.3";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("rel-")).resolves.toBeUndefined();
+            expect(gitCalls()).toEqual([["tag", "--list", "--sort=-v:refname"]]);
+        });
+
+        it("matches bare version tags with an empty prefix", async () => {
+            gitRespond((args) => {
+                if (args[0] === "tag") return "v9.9.9\n2.0.0\n1.2.3";
+                if (args[0] === "rev-list") return "abc123";
+                return "";
+            });
+
+            await expect(createGhAdapter().getLatestTag("")).resolves.toEqual({
+                name: "2.0.0",
+                sha: "abc123",
+            });
+        });
+
+        it("returns undefined when there are no tags", async () => {
+            gitRespond(() => "");
+
+            await expect(createGhAdapter().getLatestTag("v")).resolves.toBeUndefined();
+            expect(gitCalls()).toEqual([["tag", "--list", "--sort=-v:refname"]]);
         });
     });
 
@@ -528,12 +731,38 @@ describe("createGhAdapter", () => {
             expect(gitCalls()).toEqual([["add", "--", "src/a.ts"]]);
         });
 
-        it("does not roll back when commit fails", async () => {
+        it("unstages paths and rethrows the original error when commit fails", async () => {
             gitRespond((args) => {
                 if (args[0] === "diff") return "src/a.ts";
                 if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
                 if (args[0] === "config" && args[2] === "user.name") return "Bot";
                 if (args.includes("commit")) throw new Error("commit failed");
+                return "";
+            });
+
+            await expect(
+                createGhAdapter().commitFiles(["src/a.ts", "src/b.ts"], "chore: update"),
+            ).rejects.toThrow(/commit failed/);
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts", "src/b.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts", "src/b.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                ["commit", "-m", "chore: update", "--", "src/a.ts", "src/b.ts"],
+                ["reset", "-q", "--", "src/a.ts", "src/b.ts"],
+            ]);
+            expect(gitCalls().some((args) => args[0] === "restore")).toBe(false);
+            expect(gitCalls().some((args) => args[0] === "push")).toBe(false);
+        });
+
+        it("still rethrows the commit error when unstaging fails", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "Bot";
+                if (args.includes("commit")) throw new Error("commit failed");
+                if (args[0] === "reset") throw new Error("reset failed");
                 return "";
             });
 
@@ -547,9 +776,8 @@ describe("createGhAdapter", () => {
                 ["config", "--get", "user.email"],
                 ["config", "--get", "user.name"],
                 ["commit", "-m", "chore: update", "--", "src/a.ts"],
+                ["reset", "-q", "--", "src/a.ts"],
             ]);
-            expect(gitCalls().some((args) => args[0] === "reset")).toBe(false);
-            expect(gitCalls().some((args) => args[0] === "restore")).toBe(false);
         });
     });
 
