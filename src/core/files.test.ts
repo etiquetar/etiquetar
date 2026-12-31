@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseConfigDocument } from "../config.js";
+import { loadConfig, parseConfigDocument } from "../config.js";
 import { doctor } from "./doctor.js";
 import {
     applyVersionPatterns,
@@ -42,6 +42,35 @@ function filesConfig(body: string) {
         .join("\n");
     return parseConfigDocument(`workflow:\n${indented}\n`).workflow.files;
 }
+
+describe("applyVersionPatterns with the repository config", () => {
+    it("bumps package.json and both package-lock.json version fields and nothing else", () => {
+        const config = loadConfig(".github/etiquetar.yml");
+        const patterns = config.workflow.files.version_patterns.map((pattern) => ({
+            ...pattern,
+            path: join(dir, pattern.path),
+        }));
+        for (const file of ["package.json", "package-lock.json"]) {
+            writeFileSync(join(dir, file), readFileSync(file, "utf8"));
+        }
+
+        const changed = applyVersionPatterns(
+            { ...config.workflow.files, version_patterns: patterns },
+            "9.9.9",
+        );
+
+        const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+        const originalPkg = JSON.parse(readFileSync("package.json", "utf8"));
+        expect(pkg).toEqual({ ...originalPkg, version: "9.9.9" });
+
+        const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8"));
+        const originalLock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+        originalLock.version = "9.9.9";
+        originalLock.packages[""].version = "9.9.9";
+        expect(lock).toEqual(originalLock);
+        expect(changed).toEqual(["package.json", "package-lock.json"].map((p) => join(dir, p)));
+    });
+});
 
 describe("applyVersionPatterns", () => {
     it("replaces only the first literal match when replace_all is false", () => {
