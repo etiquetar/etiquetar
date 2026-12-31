@@ -274,6 +274,28 @@ files: {}
         expect(readFileSync(changelog, "utf8")).toBe(first);
     });
 
+    it("inserts the entry after a `# Changelog` heading without a trailing newline", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "# Changelog", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        writeOutputs(files, plan);
+        const first = readFileSync(changelog, "utf8");
+        expect(first).toBe("# Changelog\n## 1.3.0\n\n## Add feature (#42)\n\n");
+        expect(first.indexOf("# Changelog")).toBeLessThan(first.indexOf("## 1.3.0"));
+        writeOutputs(files, plan);
+        expect(readFileSync(changelog, "utf8")).toBe(first);
+    });
+
     it("does not duplicate an existing CRLF entry in a BOM changelog", () => {
         const changelog = join(dir, "CHANGELOG.md");
         const content = "\uFEFF# Changelog\r\n\r\n## 1.3.0\r\n\r\n## Add feature (#42)\r\n";
