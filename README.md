@@ -50,7 +50,7 @@ owner/maintainer-authorized `policies.skip_version_label` (default
 ## GitHub Action
 
 ```yaml
-- uses: etiquetar/etiquetar@v2
+- uses: etiquetar/etiquetar@v3
   with:
       config: docs/etiquetar.yml
 ```
