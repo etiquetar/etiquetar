@@ -2,7 +2,13 @@ import { packDist, runDistCommands } from "../adapters/gh.js";
 import type { Config } from "../config.js";
 import { doctor } from "./doctor.js";
 import { applyVersionPatterns, prCommentBody, writeOutputs } from "./files.js";
-import { collectIssues, planRelease, type ReleasePlan, type Signals } from "./plan.js";
+import {
+    collectIssues,
+    DEFAULT_SKIP_LABEL,
+    planRelease,
+    type ReleasePlan,
+    type Signals,
+} from "./plan.js";
 import type { PlatformAdapter } from "./types.js";
 
 export interface ApplyResult {
@@ -51,13 +57,19 @@ export async function applyRelease(
     const prefix = config.workflow.policies.tag_prefix;
     const latest = await adapter.getLatestTag(prefix);
     const current = latest ? latest.name.slice(prefix.length) : "0.0.0";
-    const plan = planRelease(config, signals, current);
+    const skipLabel = config.workflow.policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
+    const skipAuthorized = (await adapter.isSkipAuthorized?.(prNumber, skipLabel)) ?? false;
+    const plan = planRelease(config, signals, current, skipAuthorized);
     const { files, dist, publish } = config.workflow;
     const dryRun = overrides.dry_run ?? publish.dry_run;
 
+    if (!plan) {
+        return { diagnostics, skipped: true };
+    }
+
     const trace = writeOutputs(files, plan);
-    if (dryRun || !plan.released) {
-        return { plan, diagnostics, skipped: dryRun };
+    if (dryRun) {
+        return { plan, diagnostics, skipped: true };
     }
 
     const changed = applyVersionPatterns(files, plan.version);

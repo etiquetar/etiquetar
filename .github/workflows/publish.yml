@@ -1,8 +1,8 @@
 name: Publish
 
 # Runs when a commit lands on the default branch (or manually on main).
-# Publishes the npm package via OIDC trusted publishing; the git tag and
-# platform Release are created by the etiquetar release workflow.
+# Only the build needed for packaging, the npm publish and the GitHub release
+# happen here; all quality checks live in quality.yml.
 # Triggered by `push` rather than `pull_request: closed` so the commit is
 # guaranteed to exist on main, including when a PR is merged with admin bypass.
 
@@ -22,6 +22,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         runs-on: ubuntu-latest
         permissions:
+            contents: write # create the git tag and GitHub release
             id-token: write # npm trusted publishing (OIDC)
         steps:
             - name: Checkout
@@ -68,10 +69,12 @@ jobs:
                   name="$(node -p "require('./package.json').name")"
                   version="$(node -p "require('./package.json').version")"
                   if npm view "$name@$version" version >/tmp/npm-view.out 2>/tmp/npm-view.err; then
-                    echo "Version $version of $name is already published; skipping publish."
+                    echo "Version $version of $name is already published; skipping publish and release."
                     echo "publish=false" >> "$GITHUB_OUTPUT"
                     exit 0
                   fi
+                  # Only E404 means "version does not exist". Any other failure
+                  # (network, auth, registry) must stop the workflow.
                   if grep -q 'npm error code E404' /tmp/npm-view.err; then
                     echo "Version $version of $name is not published yet."
                     echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -85,4 +88,31 @@ jobs:
               if: steps.npm-version.outputs.publish == 'true'
               env:
                   DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
+              # Node 22 ships npm 10, which cannot do OIDC trusted publishing;
+              # npm 11 is used only for the publish command (not for install).
               run: npx --yes npm@11 publish --provenance --access public --ignore-scripts --tag "$DIST_TAG"
+
+            - name: Create GitHub release
+              if: steps.npm-version.outputs.publish == 'true'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  version="$(node -p "require('./package.json').version")"
+                  tag="v$version"
+
+                  set +e
+                  git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>/tmp/lsremote.err
+                  code=$?
+                  set -e
+                  if [ "$code" -eq 0 ]; then
+                    echo "Tag $tag already exists; skipping the GitHub release."
+                    exit 0
+                  fi
+                  if [ "$code" -ne 2 ]; then
+                    echo "Failed to check whether tag $tag exists:" >&2
+                    cat /tmp/lsremote.err >&2
+                    exit 1
+                  fi
+
+                  gh release create "$tag" --title "$tag" --generate-notes --target "$GITHUB_SHA"
