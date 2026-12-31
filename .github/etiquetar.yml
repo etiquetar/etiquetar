@@ -1,0 +1,37 @@
+# etiquetar configuration for this repository.
+#
+# Migration step 0 (observation only): nothing is written, committed, tagged or
+# released. Pull request labels are the decision source; Conventional Commits
+# on the PR title will be added later as a second source.
+#
+# Artifacts are never committed: the changelog, decision trace, release notes
+# and dist are disabled here and dist (when enabled) is attached to releases only.
+
+workflow:
+    label:
+        major: breaking
+        minor: feature
+        patch: fix
+    release:
+        release_at: patch
+        labels: {}
+    policies:
+        sources: [pr_labels]
+        tag_prefix: v
+        skip_version_label: skip-version
+    files:
+        apply_changes: false
+        version_patterns: []
+        decision_trace_file: null
+        release_notes_file: null
+        changelog_file: null
+    dist:
+        command: null
+        dir: null
+    publish:
+        create_tag: true
+        create_release: true
+        dry_run: true
+
+version:
+    format: "{major}.{minor}.{patch}"
