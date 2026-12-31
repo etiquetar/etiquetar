@@ -7,7 +7,8 @@ import type { Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js"
 
 const execFileAsync = promisify(execFile);
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
-const VERSION_SUFFIX = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const VERSION_SUFFIX =
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 /** Parse newline-delimited JSON output from `gh api --paginate --jq`. */
 export function parseJsonLines(output: string): unknown[] {

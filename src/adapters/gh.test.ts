@@ -253,8 +253,16 @@ describe("createGhAdapter", () => {
     it("rejects when an outsider labeled last after an admin", async () => {
         const timeline = JSON.stringify([
             [
-                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
-                { event: "labeled", label: { name: "skip-version" }, actor: { login: "outsider" } },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "outsider" },
+                },
             ],
         ]);
         ghRespond((args) => {
@@ -281,8 +289,16 @@ describe("createGhAdapter", () => {
     it("accepts when an admin labeled last after an outsider", async () => {
         const timeline = JSON.stringify([
             [
-                { event: "labeled", label: { name: "skip-version" }, actor: { login: "outsider" } },
-                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "outsider" },
+                },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
             ],
         ]);
         ghRespond((args) => {
@@ -309,8 +325,16 @@ describe("createGhAdapter", () => {
     it("rejects when the label was unlabeled last, even by an outsider after an admin", async () => {
         const timeline = JSON.stringify([
             [
-                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
-                { event: "unlabeled", label: { name: "skip-version" }, actor: { login: "outsider" } },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
+                {
+                    event: "unlabeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "outsider" },
+                },
             ],
         ]);
         ghRespond((args) => {
@@ -328,7 +352,11 @@ describe("createGhAdapter", () => {
     it("rejects when the last labeled event has an invalid actor login", async () => {
         const timeline = JSON.stringify([
             [
-                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "admin-user" },
+                },
                 {
                     event: "labeled",
                     label: { name: "skip-version" },
