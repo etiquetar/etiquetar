@@ -189,6 +189,10 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<void>
         process.stdout.write(`${formatPlan(result.plan)}\n`);
     } else if (result.reason) {
         process.stdout.write(`no plan: ${result.reason}\n`);
+    } else if (result.skipReason === "skip-label") {
+        process.stdout.write("skip-version authorized: no version, tag or release was created\n");
+    } else if (result.skipReason === "already-released") {
+        process.stdout.write("already released: no version, tag or release was created\n");
     }
     if (result.diagnostics.some((d) => d.level === "error")) {
         process.exitCode = 1;
