@@ -225,8 +225,26 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async createTag(name: string, sha: string): Promise<void> {
-            await git(["tag", name, sha]);
-            await git(["push", "origin", name]);
+            const ref = `refs/tags/${name}`;
+            let existing: string;
+            try {
+                existing = await git(["rev-parse", "-q", "--verify", ref]);
+            } catch {
+                existing = "";
+            }
+            if (existing && existing !== sha) {
+                throw new Error(`tag '${name}' already exists at ${existing}, expected ${sha}`);
+            }
+            if (!existing) {
+                await git(["tag", name, sha]);
+                await git(["push", "origin", name]);
+                return;
+            }
+            // Local tag already points at `sha`; only push if the remote disagrees.
+            const remote = await git(["ls-remote", "--tags", "origin", ref]);
+            if (remote.split(/\s+/)[0] !== sha) {
+                await git(["push", "origin", name]);
+            }
         },
 
         async createRelease(input: {

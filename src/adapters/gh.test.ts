@@ -51,6 +51,20 @@ function jsonLines(...pages: unknown[]): string {
     return pages.map((page) => JSON.stringify(page)).join("\n");
 }
 
+/** Mock `execFile("git", args)` so stdout is returned for each command. */
+function gitRespond(stdoutByArgs: (args: string[]) => string): void {
+    execFile.mockImplementation(async (_command: string, args: string[]) => ({
+        stdout: stdoutByArgs(args),
+    }));
+}
+
+function gitCalls(): string[][] {
+    return execFile.mock.calls.map(([command, args]) => {
+        expect(command).toBe("git");
+        return args as string[];
+    });
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
 });
@@ -216,5 +230,57 @@ describe("createGhAdapter", () => {
         expect(spawn.mock.results[1].value.stdin.end).toHaveBeenCalledWith("new body");
         expect(execFile).not.toHaveBeenCalled();
         expect(execFileSync).not.toHaveBeenCalled();
+    });
+
+    describe("createTag", () => {
+        it("creates and pushes a new tag", async () => {
+            gitRespond(() => "");
+
+            await createGhAdapter().createTag("v1.2.3", "abc123");
+
+            expect(gitCalls()).toEqual([
+                ["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"],
+                ["tag", "v1.2.3", "abc123"],
+                ["push", "origin", "v1.2.3"],
+            ]);
+        });
+
+        it("skips creation and push when local and remote tags already point at the sha", async () => {
+            const sha = "abc123";
+            gitRespond((args) => {
+                if (args[0] === "rev-parse") return sha;
+                if (args[0] === "ls-remote") return `${sha}\trefs/tags/v1.2.3`;
+                return "";
+            });
+
+            await createGhAdapter().createTag("v1.2.3", sha);
+
+            expect(gitCalls()).toEqual([
+                ["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"],
+                ["ls-remote", "--tags", "origin", "refs/tags/v1.2.3"],
+            ]);
+        });
+
+        it("pushes when the local tag matches but the remote tag is missing or differs", async () => {
+            const sha = "abc123";
+            gitRespond((args) => (args[0] === "rev-parse" ? sha : ""));
+
+            await createGhAdapter().createTag("v1.2.3", sha);
+
+            expect(gitCalls()).toEqual([
+                ["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"],
+                ["ls-remote", "--tags", "origin", "refs/tags/v1.2.3"],
+                ["push", "origin", "v1.2.3"],
+            ]);
+        });
+
+        it("throws a clear error when the local tag points at a different sha", async () => {
+            gitRespond((args) => (args[0] === "rev-parse" ? "deadbeef" : ""));
+
+            await expect(createGhAdapter().createTag("v1.2.3", "abc123")).rejects.toThrow(
+                /tag 'v1\.2\.3' already exists at deadbeef, expected abc123/,
+            );
+            expect(gitCalls()).toEqual([["rev-parse", "-q", "--verify", "refs/tags/v1.2.3"]]);
+        });
     });
 });
