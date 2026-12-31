@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseConfigDocument } from "./config.js";
+import { type Source, parseConfigDocument } from "./config.js";
 
 const baseWorkflow = `    label: { major: breaking, minor: feature, patch: fix }
     release: { release_at: null }
@@ -22,6 +23,24 @@ function parsePublish(body: string) {
         .map((line) => `        ${line}`)
         .join("\n");
     return parseConfigDocument(`workflow:\n${baseWorkflow}    publish:\n${indented}\n`);
+}
+
+function parseSources(sources: string) {
+    return parseConfigDocument(`
+workflow:
+    label: { major: breaking, minor: feature, patch: fix }
+    release: { release_at: null }
+    policies: { sources: ${sources} }
+`);
+}
+
+function parsePrName(body: string) {
+    const indented = body
+        .trim()
+        .split("\n")
+        .map((line) => `        ${line}`)
+        .join("\n");
+    return parseConfigDocument(`workflow:\n${baseWorkflow}    pr_name:\n${indented}\n`);
 }
 
 describe("versionPattern validation", () => {
@@ -148,5 +167,85 @@ create_release: false
     it("accepts a single-line pr_comment_marker", () => {
         const config = parsePublish('pr_comment_marker: "<!-- custom -->"');
         expect(config.workflow.publish.pr_comment_marker).toBe("<!-- custom -->");
+    });
+});
+
+describe("policies.sources", () => {
+    it("normalizes legacy aliases pr/issues to canonical names", () => {
+        expect(parseSources("[pr, issues]").workflow.policies.sources).toEqual([
+            "pr_labels",
+            "issues_labels",
+        ]);
+    });
+
+    it("accepts canonical pr_name/pr_labels/issues_labels unchanged", () => {
+        const sources: Source[] = parseSources("[pr_name, pr_labels, issues_labels]").workflow
+            .policies.sources;
+        expect(sources).toEqual(["pr_name", "pr_labels", "issues_labels"]);
+    });
+
+    it("rejects unknown sources", () => {
+        expect(() => parseSources("[unknown]")).toThrowError();
+    });
+});
+
+describe("pr_name", () => {
+    it("defaults to empty arrays when omitted", () => {
+        expect(parseSources("[pr]").workflow.pr_name).toEqual({
+            major: [],
+            minor: [],
+            patch: [],
+        });
+    });
+
+    it("defaults missing impacts to empty arrays", () => {
+        expect(parsePrName("major: ['^breaking']").workflow.pr_name).toEqual({
+            major: ["^breaking"],
+            minor: [],
+            patch: [],
+        });
+    });
+
+    it("accepts valid regex patterns per impact", () => {
+        const config = parsePrName(`
+major: ["^feat!:", "^breaking"]
+minor: ["^feat", "^feature"]
+patch: ["^fix"]
+`);
+        expect(config.workflow.pr_name).toEqual({
+            major: ["^feat!:", "^breaking"],
+            minor: ["^feat", "^feature"],
+            patch: ["^fix"],
+        });
+    });
+
+    it("rejects invalid regex patterns with a contextual issue path", () => {
+        expect(() => parsePrName('major: ["("]')).toThrowError(/invalid pr_name regex/);
+
+        let thrown: unknown;
+        try {
+            parsePrName('major: ["("]');
+        } catch (error) {
+            thrown = error;
+        }
+        const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
+        expect(
+            issues?.some((issue) => issue.path.join(".") === "workflow.pr_name.major.0"),
+        ).toBe(true);
+    });
+
+    it("rejects nested quantifiers such as (a+){2,}", () => {
+        expect(() => parsePrName('patch: ["(a+){2,}"]')).toThrowError(
+            /nested quantifiers are not allowed/,
+        );
+    });
+});
+
+describe("docs/etiquetar.yml sample", () => {
+    it("parses the documented sample", () => {
+        const sample = readFileSync(new URL("../docs/etiquetar.yml", import.meta.url), "utf8");
+        const config = parseConfigDocument(sample);
+        expect(config.workflow.policies.sources).toEqual(["pr_labels"]);
+        expect(config.workflow.pr_name).toEqual({ major: [], minor: [], patch: [] });
     });
 });
