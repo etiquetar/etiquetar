@@ -153,9 +153,14 @@ describe("createGhAdapter", () => {
         }
         expect(
             calls.some((args) =>
-                args.some((arg) => arg.includes("/collaborators/alice/permission")),
+                args.some((arg) => arg.includes("/collaborators/bob/permission")),
             ),
         ).toBe(true);
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/alice/permission")),
+            ),
+        ).toBe(false);
     });
 
     it("uses literal issue paths for timeline/labels, with no {number} placeholder or -f number=", async () => {
@@ -243,6 +248,106 @@ describe("createGhAdapter", () => {
         for (const args of calls) {
             expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
         }
+    });
+
+    it("rejects when an outsider labeled last after an admin", async () => {
+        const timeline = JSON.stringify([
+            [
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "outsider" } },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            if (args.some((arg) => arg.includes("/collaborators/admin-user/"))) return "admin";
+            return "read";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(false);
+        const calls = ghCalls();
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/outsider/permission")),
+            ),
+        ).toBe(true);
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/admin-user/permission")),
+            ),
+        ).toBe(false);
+    });
+
+    it("accepts when an admin labeled last after an outsider", async () => {
+        const timeline = JSON.stringify([
+            [
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "outsider" } },
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            if (args.some((arg) => arg.includes("/collaborators/admin-user/"))) return "admin";
+            return "read";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        const calls = ghCalls();
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/admin-user/permission")),
+            ),
+        ).toBe(true);
+        expect(
+            calls.some((args) =>
+                args.some((arg) => arg.includes("/collaborators/outsider/permission")),
+            ),
+        ).toBe(false);
+    });
+
+    it("rejects when the label was unlabeled last, even by an outsider after an admin", async () => {
+        const timeline = JSON.stringify([
+            [
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
+                { event: "unlabeled", label: { name: "skip-version" }, actor: { login: "outsider" } },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(false);
+        expect(ghCalls().some((args) => args.some((arg) => arg.includes("/collaborators/")))).toBe(
+            false,
+        );
+    });
+
+    it("rejects when the last labeled event has an invalid actor login", async () => {
+        const timeline = JSON.stringify([
+            [
+                { event: "labeled", label: { name: "skip-version" }, actor: { login: "admin-user" } },
+                {
+                    event: "labeled",
+                    label: { name: "skip-version" },
+                    actor: { login: "../../issues/1/comments?x=1#bad" },
+                },
+            ],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(false);
+        const calls = ghCalls();
+        expect(calls.some((args) => args.some((arg) => arg.includes("/collaborators/")))).toBe(
+            false,
+        );
+        expect(calls.some((args) => args.some((arg) => arg.includes("?x=1")))).toBe(false);
     });
 
     it("PATCHes an existing marker comment across multiple pages", async () => {

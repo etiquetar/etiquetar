@@ -174,7 +174,18 @@ export function createGhAdapter(): PlatformAdapter {
             const target = label.toLowerCase();
             const matchesLabel = (event: TimelineEvent): boolean =>
                 event.label?.name?.toLowerCase() === target;
-            if (!timeline.some((event) => event.event === "labeled" && matchesLabel(event))) {
+            const lastForLabel = [...timeline]
+                .reverse()
+                .find(
+                    (event) =>
+                        (event.event === "labeled" || event.event === "unlabeled") &&
+                        matchesLabel(event),
+                );
+            if (!lastForLabel || lastForLabel.event !== "labeled") {
+                return false;
+            }
+            const actor = lastForLabel.actor?.login;
+            if (actor === undefined || !GITHUB_LOGIN.test(actor)) {
                 return false;
             }
             let labels: string[];
@@ -193,30 +204,18 @@ export function createGhAdapter(): PlatformAdapter {
             if (!labels.some((name) => name.toLowerCase() === target)) {
                 return false;
             }
-            const actors = new Set(
-                timeline
-                    .filter((event) => event.event === "labeled" && matchesLabel(event))
-                    .map((event) => event.actor?.login)
-                    .filter(
-                        (actor): actor is string => actor !== undefined && GITHUB_LOGIN.test(actor),
-                    ),
-            );
-            for (const actor of actors) {
-                try {
-                    const permission = await gh([
-                        "api",
-                        `repos/{owner}/{repo}/collaborators/${encodeURIComponent(actor)}/permission`,
-                        "--jq",
-                        ".permission",
-                    ]);
-                    if (permission === "admin" || permission === "maintain") {
-                        return true;
-                    }
-                } catch {
-                    // Not a collaborator (or 404); check remaining actors.
-                }
+            try {
+                const permission = await gh([
+                    "api",
+                    `repos/{owner}/{repo}/collaborators/${encodeURIComponent(actor)}/permission`,
+                    "--jq",
+                    ".permission",
+                ]);
+                return permission === "admin" || permission === "maintain";
+            } catch {
+                // Not a collaborator (or 404).
+                return false;
             }
-            return false;
         },
 
         async commitFiles(paths: string[], message: string): Promise<void> {
