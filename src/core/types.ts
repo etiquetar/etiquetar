@@ -29,6 +29,8 @@ export interface PlatformReader {
     getIssue(number: number): Promise<Issue>;
     getLatestTag(prefix: string): Promise<Tag | undefined>;
     getHeadSha(): Promise<string>;
+    /** Whether an owner/maintainer applied the configured skip label. */
+    isSkipAuthorized?(number: number, label: string): Promise<boolean>;
 }
 
 /** Write side of the platform boundary (never called in dry-run). */

@@ -37,6 +37,11 @@ workflow:
             - pr
         # Prefix stripped from git tags when discovering the current version.
         tag_prefix: v
+        # Label an owner or maintainer may apply to explicitly bypass versioning
+        # and release when no impact/release label is present. Default:
+        # skip-version. Without an authorized bypass, the run fails with
+        # VersionChangeError so no tag or release is created by accident.
+        skip_version_label: skip-version
 
     # 2. Files committed to the repository ----------------------------------
     files:

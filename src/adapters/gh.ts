@@ -75,6 +75,36 @@ export function createGhAdapter(): PlatformAdapter {
             return git(["rev-parse", "HEAD"]);
         },
 
+        async isSkipAuthorized(number: number, label: string): Promise<boolean> {
+            let actor: string;
+            try {
+                actor = gh([
+                    "api",
+                    "repos/{owner}/{repo}/issues/{number}/timeline",
+                    "-f",
+                    `number=${number}`,
+                    "--jq",
+                    `[.[] | select(.event=="labeled" and .label.name=="${label}") | .actor.login] | last // ""`,
+                ]);
+            } catch {
+                return false;
+            }
+            if (!actor) {
+                return false;
+            }
+            try {
+                const permission = gh([
+                    "api",
+                    `repos/{owner}/{repo}/collaborators/${actor}/permission`,
+                    "--jq",
+                    ".permission",
+                ]);
+                return permission === "admin" || permission === "maintain";
+            } catch {
+                return false;
+            }
+        },
+
         async commitFiles(paths: string[], message: string): Promise<void> {
             if (paths.length === 0) {
                 return;

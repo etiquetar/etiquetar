@@ -48,28 +48,36 @@ export const workflowConfigSchema = z.strictObject({
     policies: z.strictObject({
         sources: z.array(source).min(1),
         tag_prefix: z.string().default("v"),
+        // Owner/maintainer label that explicitly bypasses versioning and release.
+        skip_version_label: z.string().min(1).default("skip-version"),
     }),
-    files: z.strictObject({
-        version_patterns: z.array(versionPattern).default([]),
-        decision_trace_file: z.string().nullable().default(null),
-        release_notes_file: z.string().nullable().default(null),
-        changelog_file: z.string().nullable().default(null),
-        commit_changes: z.boolean().default(true),
-    }),
-    dist: z.strictObject({
-        command: z
-            .union([z.string(), z.array(z.string())])
-            .nullable()
-            .default(null),
-        dir: z.string().nullable().default(null),
-    }),
-    publish: z.strictObject({
-        create_tag: z.boolean().default(true),
-        create_release: z.boolean().default(true),
-        dry_run: z.boolean().default(false),
-        pr_comment: z.boolean().default(true),
-        pr_comment_marker: z.string().default("<!-- etiquetar:release-summary -->"),
-    }),
+    files: z
+        .strictObject({
+            version_patterns: z.array(versionPattern).default([]),
+            decision_trace_file: z.string().nullable().default(null),
+            release_notes_file: z.string().nullable().default(null),
+            changelog_file: z.string().nullable().default(null),
+            commit_changes: z.boolean().default(true),
+        })
+        .prefault({}),
+    dist: z
+        .strictObject({
+            command: z
+                .union([z.string(), z.array(z.string())])
+                .nullable()
+                .default(null),
+            dir: z.string().nullable().default(null),
+        })
+        .prefault({}),
+    publish: z
+        .strictObject({
+            create_tag: z.boolean().default(true),
+            create_release: z.boolean().default(true),
+            dry_run: z.boolean().default(false),
+            pr_comment: z.boolean().default(true),
+            pr_comment_marker: z.string().default("<!-- etiquetar:release-summary -->"),
+        })
+        .prefault({}),
 });
 
 export type WorkflowConfig = z.infer<typeof workflowConfigSchema>;

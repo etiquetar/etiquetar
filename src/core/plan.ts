@@ -4,6 +4,9 @@ import type { Change, Impact, Issue, PullRequest } from "./types.js";
 
 const IMPACT_ORDER: readonly Impact[] = ["patch", "minor", "major"];
 
+/** Default label an owner/maintainer may apply to bypass a version change. */
+export const DEFAULT_SKIP_LABEL = "skip-version";
+
 export class VersionChangeError extends Error {
     override readonly name = "VersionChangeError";
 
@@ -28,6 +31,9 @@ export interface ReleasePlan {
     notes: string;
 }
 
+export type Decision =
+    { kind: "change"; change: Change; sources: string[]; labels: string[] } | { kind: "skip" };
+
 function closedIssueNumbers(pr: PullRequest): number[] {
     const found = new Set<number>();
     for (const match of pr.body.matchAll(
@@ -46,11 +52,11 @@ function normalize(labels: string[]): string[] {
  * Decide a single change from the first source (in policy order) that has at
  * least one impact or release label. Priority within a source:
  * major > minor > patch, then release format labels.
+ *
+ * With no decision and an authorized skip label, returns `skip`. Otherwise
+ * throws VersionChangeError so the owner/maintainer must decide explicitly.
  */
-export function decideChange(
-    config: Config,
-    signals: Signals,
-): { change: Change; sources: string[]; labels: string[]; released: boolean } {
+export function decideChange(config: Config, signals: Signals, skipAuthorized: boolean): Decision {
     const { label, release, policies } = config.workflow;
     const impactLabels: Record<Impact, string> = {
         major: label.major.toLowerCase(),
@@ -78,31 +84,34 @@ export function decideChange(
         const minimum = IMPACT_ORDER.indexOf(release.release_at ?? "patch");
 
         if (format) {
-            return {
-                change: { format },
-                sources: [source],
-                labels,
-                released: true,
-            };
+            return { kind: "change", change: { format }, sources: [source], labels };
         }
         if (highest && IMPACT_ORDER.indexOf(highest) >= minimum) {
-            return {
-                change: { bump: highest },
-                sources: [source],
-                labels,
-                released: true,
-            };
+            return { kind: "change", change: { bump: highest }, sources: [source], labels };
         }
     }
 
+    const skipLabel = policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
+    if (skipAuthorized && normalize(signals.pr.labels).includes(skipLabel.toLowerCase())) {
+        return { kind: "skip" };
+    }
     throw new VersionChangeError(
-        `no impact or release label found in sources: ${policies.sources.join(", ")}`,
+        `no impact or release label found in sources: ${policies.sources.join(", ")}. ` +
+            `An owner or maintainer may add the '${skipLabel}' label to bypass versioning.`,
     );
 }
 
-/** Compute the full release plan from platform signals, current version and config (pure). */
-export function planRelease(config: Config, signals: Signals, current: string): ReleasePlan {
-    const decision = decideChange(config, signals);
+/** Compute the full release plan, or undefined when the bypass was authorized. */
+export function planRelease(
+    config: Config,
+    signals: Signals,
+    current: string,
+    skipAuthorized: boolean,
+): ReleasePlan | undefined {
+    const decision = decideChange(config, signals, skipAuthorized);
+    if (decision.kind === "skip") {
+        return undefined;
+    }
     const change: VersionChange = decision.change as VersionChange;
     const version = nextVersion(current, change, config.version);
     const tag = `${config.workflow.policies.tag_prefix}${version}`;
@@ -117,7 +126,7 @@ export function planRelease(config: Config, signals: Signals, current: string): 
         change: decision.change,
         sources: decision.sources,
         labels: decision.labels,
-        released: decision.released,
+        released: true,
         notes: lines.join("\n"),
     };
 }

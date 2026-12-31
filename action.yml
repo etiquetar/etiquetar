@@ -33,5 +33,20 @@ outputs:
         value: ${{ steps.etiquetar.outputs.released }}
 
 runs:
-    using: "node20"
-    main: "dist/action.mjs"
+    using: "composite"
+    steps:
+        - uses: actions/setup-node@v6
+          with:
+              node-version: 22
+        - name: Build
+          shell: bash
+          run: npm ci && npm run build
+        - name: Run etiquetar
+          id: etiquetar
+          shell: bash
+          env:
+              INPUT_CONFIG: ${{ inputs.config }}
+              INPUT_DOCTOR: ${{ inputs.doctor }}
+              INPUT_DRY_RUN: ${{ inputs.dry_run }}
+              INPUT_PR_COMMENT: ${{ inputs.pr_comment }}
+          run: node dist/action.mjs
