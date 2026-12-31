@@ -56,31 +56,41 @@
   (default `skip-version`) which succeeds with no plan, and a dry-run missing
   decision, which is swallowed and returns no plan.
 - `workflow.pr_title` holds `major`/`minor`/`patch` lists (default empty) of
-  case-insensitive regexps matched against the PR title. Patterns are
-  validated at parse (1–500 chars, must compile, nested quantifiers rejected)
-  even when unused, but are inert unless `pr_title` is in `policies.sources`.
-  Title matches yield impacts only (release formats come only from labels)
-  and obey the normal ambiguity and `release_at` rules.
+  case-insensitive regexps matched against the PR title — only the first
+  500 characters of the title are matched. Patterns are validated at parse
+  (1–500 chars, must compile, nested quantifiers rejected; a safe outer
+  quantifier repeating the group at most once — `?`, `{0,1}`, `{1}`, e.g.
+  `(\d+)?` — is allowed, but the guard remains heuristic) even when unused,
+  but are inert unless `pr_title` is in `policies.sources`. Title matches
+  yield impacts only (release formats come only from labels) and obey the
+  normal ambiguity and `release_at` rules.
 - `workflow.release.release_at` is required with no default; `null` is only
   valid as an explicit value. `null` blocks impact labels and `pr_title`
   impacts alike (only a release-format label authorizes), and a format hit
   counts as `patch` for the minimum, so it fails below-minimum when
   `release_at` is `minor`/`major`. `policies.tag_prefix` defaults to `v`
-  (empty allowed); doctor rejects whitespace and glob/backslash/`~^:`/`..`/
-  leading `-` or `/`/trailing `/`/`@{` hazards. `skip_version_label`
+  and must be non-empty (empty is rejected at parse); doctor rejects
+  whitespace and glob/backslash/`~^:`/`..`/leading `-` or `/`/trailing
+  `/`/`@{` hazards. `skip_version_label`
   authorization requires the label on the PR itself (case-insensitive), a
   `labeled` timeline event still present, and an actor currently
   `admin`/`maintain`; lookup failures silently mean unauthorized.
 - `files.version_patterns` is the only file-editing mechanism: literal or
   bounded regexp (`path`/`mode`/`pattern` required; `replacement` required
   for regexp, defaults to `{version}` for literal; `replace_all` default
-  false; regexp-only `flags` limited to `gimsuy`, deduplicated, `g` derived
-  from `replace_all`; `max_matches` integer 1–100, default 1), `{version}`
-  expansion (regex-escaped inside a regexp pattern, literal in replacements),
-  500-char pattern cap and ReDoS guard. Zero matches is a silent no-op; a
-  missing path file is a doctor warning but throws at apply. Paths must not
-  overlap managed outputs, and managed outputs must be distinct — both checks
-  resolve paths first, so `./` aliases count as the same file.
+  false; `min_matches` integer 0–100, default 1, and `max_matches` integer
+  1–100, default 1, with `min_matches` ≤ `max_matches` enforced at parse;
+  regexp-only `flags` limited to `gimsuy` with no repeats — non-empty flags
+  on a literal pattern are rejected, and invalid/duplicated flags get the
+  distinct parse error `invalid regexp flags '<flags>' in '<path>'` — `g`
+  derived from `replace_all`), `{version}` expansion (regex-escaped inside
+  a regexp pattern, literal in replacements), 500-char pattern cap and
+  ReDoS guard (safe outer quantifier e.g. `(\d+)?` allowed; heuristic
+  limits remain). Fewer than `min_matches` matches fails at apply (zero
+  matches fail unless `min_matches: 0`); a missing path file is a doctor
+  warning but throws at apply. Paths must not overlap managed outputs, and
+  managed outputs must be distinct — both checks resolve paths first, so
+  `./` aliases count as the same file.
 - Doctor (`src/core/doctor.ts`) is read-only: errors cover undefined release
   formats, pattern/managed-output overlap and invalid regexps, label
   collisions (impact/impact, impact/release, release/release, skip vs
@@ -90,7 +100,9 @@
   release path (`applyRelease`) blocks on any error regardless of the action's
   `doctor` input; only the PR check path (`checkPr`) blocks conditionally on
   `doctor: "true"`. CLI `plan`/`apply` follow the release rule and always
-  block on errors.
+  block on errors. CLI `plan` is a dry-run and works on an open (unmerged)
+  PR; CLI `apply` requires a merged PR and `--yes` confirmation, and a flag
+  value starting with `--` is rejected as a missing value.
 - Two different `dist` values: this repository's tsdown build output `dist/`
   (the composite action builds it at runtime in `github.action_path`; never
   committed) and a consumer's `workflow.dist` (build command plus directory
@@ -107,10 +119,13 @@
   remain concrete dependencies, not adapter operations.
 - `GitHubAdapter` uses `gh` + `git`; never read credentials from config files
   or print tokens. For consumers the canonical mechanism is the action's
-  `github_token` input (default `${{ github.token }}`), passed as `GH_TOKEN`
-  only to the run step for `gh` calls; `git push` instead uses the credentials
-  persisted by `actions/checkout`, so a PAT meant to trigger downstream
-  workflows must also be given to checkout as its `token:`.
+  `github_token` input (no action default; the run step passes
+  `inputs.github_token || github.token` as `GH_TOKEN`), used only for the
+  run step's `gh` calls; `git push` instead uses the credentials persisted
+  by `actions/checkout`, so a PAT meant to trigger downstream workflows
+  must also be given to checkout as its `token:`. The action's runtime
+  build (`npm ci` in `github.action_path`) uses setup-node's npm cache,
+  keyed on the action's `package-lock.json`.
 - Authorization checks (such as `skip-version`) must verify collaborator
   permission (`admin`/`maintain`) via `gh api`, not just the presence of a label.
 - The action resolves the merged PR for a `push`/`workflow_dispatch` `HEAD`
@@ -140,9 +155,11 @@
   merging.
 - Do not commit generated output (this repository's tsdown `dist/`,
   `coverage/`) and do not repeat checks in publish lifecycle scripts.
-- `quality.yml` checks formatting and auto-commits to the PR branch; it checks
-  out `github.sha` so it survives deleted branches and only pushes if the PR
-  branch still exists on origin.
+- `quality.yml` checks formatting and auto-commits to the PR branch; the
+  formatting-commit step runs with `always()` so it commits even when checks
+  fail if formatting changes were recorded (a missing changes file makes
+  the step skip). It checks out `github.sha` so it survives deleted
+  branches and only pushes if the PR branch still exists on origin.
 - `publish.yml` is copied from `etiquetar-semver` and publishes via npm trusted
   publishing (OIDC) plus GitHub Release. Never store tokens in the repository.
   Its `test` job (`check`/`typecheck`/`test`/`build`) gates the `publish` job
@@ -157,11 +174,11 @@
 - Bump with `npm version patch|minor|major --no-git-tag-version` in a PR, then
   merge with squash. `publish.yml` publishes the exact version and creates the
   GitHub Release on `push` to `main`.
-- Maintain the moving major tag (`v4` at the time of writing) pointing at the
-  latest release commit so `uses: etiquetar/etiquetar@v4` works. This step is
+- Maintain the moving major tag (`v5` at the time of writing) pointing at the
+  latest release commit so `uses: etiquetar/etiquetar@v5` works. This step is
   manual: `publish.yml` only creates the exact `v<version>` GitHub Release and
-  never moves `v4`, so a maintainer must fast-forward the major tag after each
-  publish. Previous major tags (such as `v2`) stay frozen at their last
+  never moves `v5`, so a maintainer must fast-forward the major tag after each
+  publish. Previous major tags (`v4`, `v3`) stay frozen at their last
   release for existing consumers.
 
 ## Pull requests by agents
