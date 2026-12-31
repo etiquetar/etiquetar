@@ -112,8 +112,8 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
         }
     }
 
-    for (const path of new Set(changed)) {
-        writeFileSync(path, staged.get(path)!, "utf8");
+    for (const [path, content] of staged) {
+        writeFileSync(path, content, "utf8");
     }
     return changed;
 }
