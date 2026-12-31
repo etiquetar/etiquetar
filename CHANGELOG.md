@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.1.3
+
+## fix: drop npm cache from the action setup-node step and smoke-test uses: ./ (#46)
+
 ## 5.1.2
 
 ## fix: keep one blank line between changelog entries and no trailing blank line (#44)
