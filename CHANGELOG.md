@@ -1,5 +1,20 @@
 # Changelog
 
+## [5.5.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.5.0)
+
+- [feat: generic autocommit API, CLI and dist-tag command](https://github.com/etiquetar/etiquetar/commit/407ce35b71105ef8379b2aef174eb01148dc7a58)
+
+- [ci: rebase PR branch before autocommit in quality](https://github.com/etiquetar/etiquetar/commit/842cf702b99b44d3ee392d9d5b30dff7a7d238cf)
+
+- [ci: stash formatting changes while rebasing PR branch](https://github.com/etiquetar/etiquetar/commit/c5f07ef0727f74cf91bf03658ba0944605b07a10)
+
+- [style: apply automated formatting](https://github.com/etiquetar/etiquetar/commit/7fd35a66f0809b8dec240e95c8a71b5a04a6246f)
+
+- [chore: re-run checks after formatting commit](https://github.com/etiquetar/etiquetar/commit/47624e2e9b9c7c6cc1fa8e259d3991bcee9e200b)
+
+- Release: [5.5.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.5.0)
+- Dist: dist-5.5.0-dist.tar.gz
+
 ## [5.4.3](https://github.com/etiquetar/etiquetar/releases/tag/v5.4.3)
 
 - [fix: render commit bodies once and indent them as Markdown blocks](https://github.com/etiquetar/etiquetar/commit/fb635e7b7942ee753f195941a92b0003327889ca)
