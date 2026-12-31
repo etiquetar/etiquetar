@@ -24,9 +24,9 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v6
               with:
-                  # PR runs use the PR branch so the formatting commit updates
-                  # the open PR instead of creating a detached HEAD commit.
-                  ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || github.sha }}
+                  # Always check out the exact event commit; a PR branch may be
+                  # deleted by a merge or rebase while this run is queued.
+                  ref: ${{ github.sha }}
 
             - name: Set up Node.js
               uses: actions/setup-node@v6
@@ -102,6 +102,15 @@ jobs:
                     echo "Last commit is already an automated formatting commit; skipping."
                     exit 0
                   fi
+
+                  # Checkout used github.sha (detached HEAD); recreate the PR
+                  # branch locally before committing. If the branch no longer
+                  # exists on the remote, skip the formatting commit.
+                  if ! git ls-remote --exit-code --heads origin "$PR_BRANCH" >/dev/null; then
+                    echo "PR branch '$PR_BRANCH' no longer exists on origin; skipping formatting commit."
+                    exit 0
+                  fi
+                  git checkout -B "$PR_BRANCH"
 
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

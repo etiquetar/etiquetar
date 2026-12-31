@@ -17,6 +17,10 @@ inputs:
     pr_comment:
         description: "Override workflow.publish.pr_comment."
         required: false
+    skip_release:
+        description: "Apply files, dist and tag, but leave the GitHub Release to the caller."
+        required: false
+        default: "false"
 
 outputs:
     version:
@@ -49,4 +53,5 @@ runs:
               INPUT_DOCTOR: ${{ inputs.doctor }}
               INPUT_DRY_RUN: ${{ inputs.dry_run }}
               INPUT_PR_COMMENT: ${{ inputs.pr_comment }}
+              INPUT_SKIP_RELEASE: ${{ inputs.skip_release }}
           run: node dist/action.mjs
