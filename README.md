@@ -249,6 +249,15 @@ Consequences worth knowing:
   enabled, but skips dist and the GitHub Release entirely.
 - Dry-run computes the plan and returns it without writing files, building,
   committing, tagging or releasing.
+- Already-released skip: the release is skipped (`already-released`) when the
+  latest tag points at `HEAD`, **or** when the PR's merge commit is an ancestor
+  of the latest tag's commit — the second case covers a `main` that has moved
+  past the tagged release commit, where the same PR would otherwise be planned
+  again. No plan or outputs are produced on this skip path.
+- Doctor errors always block the release path: any `error` diagnostic makes
+  `applyRelease` return a `doctor` skip before any files are written, tagged or
+  released, regardless of the action's `doctor` input (see [Doctor](#doctor)).
+  The `doctor` input still gates only the PR check path.
 - A `commitFiles` failure (including a `git push` failure) rolls back before
   tagging/releasing: the adapter undoes its local release commit with
   `git reset --soft HEAD~1` and unstages its paths, then the core restores
@@ -262,24 +271,39 @@ Consequences worth knowing:
   fresh temp directory as `dist-<version>-<basename(dir)>.tar.gz`, attached
   as a release asset and never committed.
 
+> **Security warning:** `dist.command` is read from this repository's config
+> and executed via `/bin/sh -c` in the consumer workspace. It must only ever
+> run trusted code (e.g. triggered by `push` to `main` or a same-repo
+> `pull_request` flow on trusted commits). Never combine a release path that
+> runs `dist.command` with `pull_request_target` while checking out PR code:
+> that would execute untrusted PR code with the workflow's secrets (including
+> the write token) available.
+
 ## Doctor
 
 Read-only diagnostics over the parsed config and workspace, reported as
 `<level>: <message>` lines. They are always computed and printed — in the
-action on both paths and in CLI `plan`/`apply` — even when doctor is not
-"blocking". **Warnings never fail.** Errors block writes (they produce a
-`doctor` skip) only when doctor is enabled: action input `doctor: "true"`,
-or `doctor: true` for CLI `plan`/`apply` (the CLI `doctor` subcommand exits
-`1` on errors).
+action on both paths and in CLI `plan`/`apply`. **Warnings never fail.**
+Blocking differs by path:
+
+- **Release path (action and CLI `apply`/`plan`): any `error` blocks the
+  release.** `applyRelease` returns a `doctor` skip before writing files,
+  committing, tagging or releasing, regardless of the action's `doctor`
+  input — printed errors alone never pass silently on this path.
+- **PR check path (action): errors block only when doctor is enabled** —
+  action input `doctor: "true"` (a `doctor` skip, no comment posted). With
+  `doctor: "false"` (the default) the check still prints diagnostics and
+  posts the comment.
+- CLI `doctor` subcommand prints diagnostics and exits `1` on errors.
 
 | Level   | Diagnostics                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | error   | A `release.labels` format not defined in `version.formats`; invalid `version_patterns` regexps or overlaps with managed outputs; managed outputs not distinct; label collisions (impact vs impact, impact vs release label, release label vs release label, skip label vs any impact/release label); unsafe `tag_prefix` (see above); `create_release` without `create_tag` (already rejected at parse time). |
 | warning | A `version_patterns` path that does not exist; `dist.dir` without `dist.command` (may pack a stale directory); `dist.dir` already present in the workspace.                                                                                                                                                                                                                                                   |
 
-In the action, blocking is opt-in (`doctor` defaults to `"false"`): printed
-errors alone do not fail the run. The CLI is stricter — `plan`/`apply`
-always block on errors.
+In short: the check path is opt-in (`doctor` defaults to `"false"`), but the
+release path is not — it always blocks on errors. The CLI `plan`/`apply`
+commands follow the release-path rule and always block on errors.
 
 ## GitHub Action
 
@@ -291,7 +315,10 @@ access; `dist/` is not committed), and the built entrypoint runs from your
 workspace. It therefore requires a Linux runner (`bash`, `/bin/sh`, `tar`;
 `gh` and `git` are preinstalled on GitHub runners). Maintainers: the moving
 `v4` tag is _not_ moved by this repo's `publish.yml` (which only creates the
-`v<version>` release) — point it at the latest release commit manually.
+`v<version>` release, gated on a `test` job that runs check/typecheck/test/
+build and hands `dist/` to the publish job as an artifact) — point it at the
+latest release commit manually. See
+[`docs/workflows.md`](docs/workflows.md).
 
 You do not need to configure a git identity: the action supplies a fallback
 `github-actions[bot]` identity when none is configured.
@@ -303,7 +330,8 @@ You do not need to configure a git identity: the action supplies a fallback
 | `pull_request` / `pull_request_target` (open, synchronize, reopened, …)         | Check path: read-only doctor checks when `doctor: "true"`, plus the marked comment when `pr_comment` is enabled. No PR data is fetched and no outputs are set.                                 |
 | `pull_request` / `pull_request_target` with `types: [closed]` and the PR merged | Release path — use this **or** `push`, never both in the same workflow (see below). A bare `pull_request:` trigger uses the default types and excludes `closed`; prefer the `push` path below. |
 | `pull_request` closed without merging                                           | Skipped ("PR closed without merge"); no outputs.                                                                                                                                               |
-| `push` (use `branches: [main]`)                                                 | Release path for the merged PR found for `HEAD` (or the `pr` input if given).                                                                                                                  |
+| `push` (use `branches: [main]`)                                                 | Release path for the merged PR found for `HEAD` (or the `pr` input if given). The lookup is exact: `gh api repos/{owner}/{repo}/commits/{sha}/pulls`, keeping the first entry with `merged_at != null`.                                                    |
+| `push` / `workflow_dispatch` with no merged PR for `HEAD`                       | Skipped with a warning (`no merged pull request found for this commit; skipping`) and exit `0`; no outputs. Covers direct (non-PR) pushes and a failed lookup.                                    |
 | `workflow_dispatch`                                                             | Release path; the merged PR for `HEAD` is found the same way (or use the `pr` input).                                                                                                          |
 | Any other event                                                                 | Throws `unsupported GITHUB_EVENT_NAME`.                                                                                                                                                        |
 
@@ -319,7 +347,9 @@ commit, tag and Release attempt. Use exactly one release trigger. Prefer
 `push` with `branches: [main]`, keeping a bare `pull_request:` trigger (default
 types, no `closed`) for the check path only, as in the quick start. If you
 release on `pull_request` `types: [closed]` instead, do not also enable the
-`push` release path in that workflow.
+`push` release path in that workflow. A `push` whose `HEAD` has no merged PR
+(direct push, or the exact `commits/{sha}/pulls` lookup finds none) is not an
+error: the action warns, skips the release and exits `0`.
 
 #### Release job must check out a branch
 
@@ -375,8 +405,8 @@ fails the run. An empty value counts as unset.
 | Input          | Required | Default                                                                      | Description                                                                                                                                                                       |
 | -------------- | -------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config`       | no       | action default `docs/etiquetar.yml`                                          | Path to the YAML configuration file, relative to the consumer workspace.                                                                                                          |
-| `doctor`       | no       | action default `"false"`                                                     | Error diagnostics block writes and fail the run only when `"true"`; diagnostics are always computed and printed.                                                                  |
-| `pr`           | no       | unset; resolved from the GitHub event                                        | Pull request number override (must be a positive integer, otherwise the run fails). Unset: the event PR, or the merged PR found for `HEAD` on push to main / `workflow_dispatch`. |
+| `doctor`       | no       | action default `"false"`                                                     | Diagnostics are always computed and printed. On the PR check path, errors block (skip + exit `1`) only when `"true"`; on the release path, any error always blocks regardless of this input. |
+| `pr`           | no       | unset; resolved from the GitHub event                                        | Pull request number override (must be a positive integer, otherwise the run fails). Unset: the event PR, or the merged PR for `HEAD` found via the exact `commits/{sha}/pulls` lookup on push to main / `workflow_dispatch` (no hit there skips with a warning, exit `0`). |
 | `dry_run`      | no       | unset in the action; inherits `workflow.publish.dry_run` (default `false`)   | Compute the plan without writing files, building, committing, tagging or releasing. A missing decision in dry-run yields no plan instead of failing.                              |
 | `pr_comment`   | no       | unset in the action; inherits `workflow.publish.pr_comment` (default `true`) | Override `workflow.publish.pr_comment` for the PR check path; ignored on the release path.                                                                                        |
 | `skip_release` | no       | action default `"false"`                                                     | Apply files and commit/tag when enabled, but skip dist and the GitHub Release, leaving them to the caller.                                                                        |
@@ -408,8 +438,11 @@ If downstream workflows must run on the bump commit/tag, pass a PAT both as
 
 Outputs are set on the release path when a plan is computed, including
 dry-run plans. They are empty (unset) on the pull-request check path and on
-skip paths (doctor error with `doctor: "true"`, authorized `skip-version`,
-closed unmerged pull request, or a dry-run with no decision). When a plan is
+skip paths (a doctor error — always blocking on the release path, or with
+`doctor: "true"` on the check path — authorized `skip-version`,
+`already-released`, closed unmerged pull request, a `push` /
+`workflow_dispatch` with no merged PR for `HEAD`, or a dry-run with no
+decision). When a plan is
 computed but no Release is created (dry-run, `skip_release: "true"`, or
 `publish.create_release: false`), `released` is `"false"` even though a tag
 may have been created.

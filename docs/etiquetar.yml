@@ -35,6 +35,14 @@
 #   release twice for a single merge. The release job must also check out a
 #   branch (e.g. `ref: main` with `fetch-depth: 0`), not a detached SHA,
 #   because the bump commit is pushed with `git push origin HEAD`.
+# - Push without a merged PR: on `push`/`workflow_dispatch` the action finds
+#   the merged PR for HEAD exactly via `commits/{sha}/pulls` (`gh api`); when
+#   none is found (direct push, or the lookup fails) it warns
+#   ("no merged pull request found for this commit; skipping"), skips the
+#   release and exits 0 — it is not an error.
+# - Already released: the release is also skipped when the PR's merge commit
+#   is an ancestor of the latest tag's commit (not only when the tag points
+#   at HEAD), so an already-released PR is not planned again after main moves.
 
 workflow:
     # 1. Version decision ---------------------------------------------------
@@ -236,6 +244,12 @@ workflow:
     # actually be created (create_tag && create_release, no skip_release).
     # Commands run sequentially via `/bin/sh -c` with inherited stdio from the
     # consumer workspace, using this trusted repository configuration.
+    # SECURITY WARNING: because `dist.command` is executed from repo config by
+    # the shell, it must only run trusted code. Never trigger the release path
+    # from `pull_request_target` while checking out PR code — that would run
+    # untrusted PR code with the workflow's secrets available. Use safe
+    # patterns instead: `push` to the release branch, or same-repo
+    # `pull_request` flows on trusted commits.
     # `dir` must be an existing directory when packed (otherwise packing
     # throws); it is tarred into a fresh temp directory as
     # `dist-<version>-<basename(dir)>.tar.gz` and attached to the Release.
@@ -285,10 +299,11 @@ workflow:
 # Diagnostics are not a config key: run read-only checks with the `doctor`
 # action input (`doctor: "true"`, default false) or the `doctor` CLI subcommand
 # (`etiquetar doctor`, no `--pr` needed). Diagnostics are always computed and
-# printed, even when the action doctor input is false; gating differs: the
-# action blocks writes (and exits 1) only when doctor is "true" and errors are
-# present, while CLI `plan`/`apply` always run with doctor enabled (errors
-# block and exit 1) and CLI `doctor` exits 1 on errors. Warnings never fail.
+# printed, even when the action doctor input is false; gating differs by path:
+# the release path blocks on ANY doctor error regardless of the doctor input
+# (no files written, tagged or released), while the PR check path blocks only
+# when doctor is "true". CLI `plan`/`apply` follow the release rule (errors
+# always block) and CLI `doctor` exits 1 on errors. Warnings never fail.
 # Error catalogue: a release label referencing a format not defined in
 # version.formats; version_patterns problems (managed outputs not distinct,
 # a pattern path overlapping a managed output, invalid regexp/flags); label
