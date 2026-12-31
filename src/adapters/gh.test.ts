@@ -54,11 +54,15 @@ function jsonLines(...pages: unknown[]): string {
 /** Mock callback-style `execFile("git", args, callback)` used by `promisify`. */
 function gitRespond(stdoutByArgs: (args: string[]) => string): void {
     execFile.mockImplementation(
-        (_command: string, args: string[], callback: (error: unknown, stdout: string) => void) => {
+        (
+            _command: string,
+            args: string[],
+            callback: (error: unknown, result: { stdout: string }, stderr: string) => void,
+        ) => {
             try {
-                callback(null, stdoutByArgs(args));
+                callback(null, { stdout: stdoutByArgs(args) }, "");
             } catch (error) {
-                callback(error, "");
+                callback(error, { stdout: "" }, "");
             }
         },
     );
