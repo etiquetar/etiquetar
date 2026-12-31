@@ -50,3 +50,20 @@ jobs:
                     args+=(--comment)
                   fi
                   node dist/cli.mjs "${args[@]}"
+
+    action-smoke:
+        # Exercises the composite action on pull requests from this repo.
+        # pr_comment: false avoids a second checklist comment.
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v6
+              with:
+                  token: ${{ github.token }}
+
+            - name: Run composite action
+              uses: ./
+              with:
+                  config: .github/etiquetar.yml
+                  pr_comment: "false"
