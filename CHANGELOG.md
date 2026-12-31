@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.3.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.3.0)
+
+- [feature](https://github.com/etiquetar/etiquetar/pull/50)
+{commit_msg}
+
+- Release: [5.3.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.3.0)
+- Dist: dist-5.3.0-dist.tar.gz
+
 ## 5.2.0
 
 ## feat: preview the planned release in the pre-integration checklist (#45)
