@@ -252,6 +252,7 @@ export function createGhAdapter(): PlatformAdapter {
             name: string;
             notes: string;
             assets: string[];
+            prerelease: boolean;
         }): Promise<void> {
             const args = [
                 "release",
@@ -261,7 +262,11 @@ export function createGhAdapter(): PlatformAdapter {
                 input.name,
                 "--notes",
                 input.notes,
+                "--verify-tag",
             ];
+            if (input.prerelease) {
+                args.push("--prerelease");
+            }
             for (const asset of input.assets) {
                 args.push(asset);
             }

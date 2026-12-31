@@ -242,6 +242,62 @@ describe("createGhAdapter", () => {
         expect(execFileSync).not.toHaveBeenCalled();
     });
 
+    describe("createRelease", () => {
+        it("creates a stable release with --verify-tag and assets", async () => {
+            ghRespond(() => "");
+
+            await createGhAdapter().createRelease({
+                tag: "v1.2.3",
+                name: "Release 1.2.3",
+                notes: "Release notes",
+                assets: ["dist/a.tar.gz"],
+                prerelease: false,
+            });
+
+            expect(ghCalls()).toEqual([
+                [
+                    "release",
+                    "create",
+                    "v1.2.3",
+                    "--title",
+                    "Release 1.2.3",
+                    "--notes",
+                    "Release notes",
+                    "--verify-tag",
+                    "dist/a.tar.gz",
+                ],
+            ]);
+        });
+
+        it("adds --prerelease when requested", async () => {
+            ghRespond(() => "");
+
+            await createGhAdapter().createRelease({
+                tag: "v1.3.0-rc.1",
+                name: "Release 1.3.0-rc.1",
+                notes: "Release candidate",
+                assets: ["dist/a.tar.gz", "dist/b.tar.gz"],
+                prerelease: true,
+            });
+
+            expect(ghCalls()).toEqual([
+                [
+                    "release",
+                    "create",
+                    "v1.3.0-rc.1",
+                    "--title",
+                    "Release 1.3.0-rc.1",
+                    "--notes",
+                    "Release candidate",
+                    "--verify-tag",
+                    "--prerelease",
+                    "dist/a.tar.gz",
+                    "dist/b.tar.gz",
+                ],
+            ]);
+        });
+    });
+
     describe("createTag", () => {
         it("creates and pushes a new tag", async () => {
             gitRespond((args) => {
