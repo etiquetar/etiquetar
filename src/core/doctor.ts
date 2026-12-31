@@ -103,13 +103,13 @@ export function doctor(config: Config): Diagnostic[] {
             reasons.push("contains '..'");
         }
         if (tagPrefix.startsWith("-")) {
-            reasons.push("starts with '-'");
+            reasons.push("starts with '-' (leading '-')");
         }
         if (tagPrefix.startsWith("/")) {
-            reasons.push("starts with '/'");
+            reasons.push("starts with '/' (leading '/')");
         }
         if (tagPrefix.endsWith("/")) {
-            reasons.push("ends with '/'");
+            reasons.push("ends with '/' (trailing '/')");
         }
         if (tagPrefix.includes("@{")) {
             reasons.push("contains '@{'");

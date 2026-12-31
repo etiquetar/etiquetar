@@ -113,7 +113,7 @@ describe("doctor tag_prefix validation", () => {
     it("rejects '-v' for starting with '-'", () => {
         expect(doctorIssues({ tagPrefix: "-v" })).toContainEqual({
             level: "error",
-            message: "tag_prefix '-v' is invalid: starts with '-'",
+            message: "tag_prefix '-v' is invalid: starts with '-' (leading '-')",
         });
     });
 
