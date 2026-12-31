@@ -1,17 +1,18 @@
 name: Quality
 
-# Runs on every pull request update. All quality checks live here; publishing
-# is handled by publish.yml after the PR is merged. Formatting fixes are
-# committed to the PR's own branch, so they stay in the same PR.
+# PR checks: `quality` runs the test suite, package validation and autocommit of
+# formatting changes; `doctor` runs the read-only etiquetar check with the PR
+# checklist and version preview, and smoke-tests the composite action.
+# `publish.yml` assumes these checks already ran on the merge commit's PR.
 
 on:
     pull_request:
-        types: [opened, synchronize, reopened]
+        types: [opened, synchronize, reopened, labeled, unlabeled]
     workflow_dispatch:
 
 concurrency:
     group: quality-${{ github.event.pull_request.number || github.ref }}
-    cancel-in-progress: false
+    cancel-in-progress: true
 
 permissions: {}
 
@@ -19,51 +20,57 @@ jobs:
     quality:
         runs-on: ubuntu-latest
         permissions:
-            contents: write # push formatting commits to the PR branch
+            contents: write # autocommit formatting changes to the PR branch
         steps:
-            - name: Checkout
-              uses: actions/checkout@v6
+            - uses: actions/checkout@v6
               with:
-                  # Always check out the exact event commit; a PR branch may be
-                  # deleted by a merge or rebase while this run is queued.
                   ref: ${{ github.sha }}
-
-            - name: Set up Node.js
-              uses: actions/setup-node@v6
+            - uses: actions/setup-node@v6
               with:
                   node-version: 22
                   cache: npm
+            - run: npm ci
 
-            - name: Install dependencies
-              run: npm ci
-
-            - name: Format
-              run: npm run format
-
-            - name: Record files changed by formatting
-              run: git diff --name-only -z > /tmp/format-changes
+            - name: Format and autocommit
+              if: always() && github.event_name == 'pull_request'
+              env:
+                  PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+                  PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+                  REPO: ${{ github.repository }}
+              run: |
+                  set -euo pipefail
+                  npm run format
+                  git diff --name-only -z > /tmp/format-changes
+                  if [ "$PR_REPO" != "$REPO" ] || [ ! -s /tmp/format-changes ]; then exit 0; fi
+                  if [ "$(git log -1 --format='%an:%s')" = "github-actions[bot]:style: apply automated formatting" ]; then exit 0; fi
+                  mapfile -d '' -t files < /tmp/format-changes
+                  if git diff --quiet -- "${files[@]}"; then exit 0; fi
+                  if ! git ls-remote --exit-code --heads origin "$PR_BRANCH" >/dev/null; then exit 0; fi
+                  git checkout -B "$PR_BRANCH"
+                  git stash push -m "etiquetar formatting" -- "${files[@]}"
+                  git pull --rebase origin "$PR_BRANCH"
+                  git stash pop
+                  printf 'style: apply automated formatting\n' > .etiquetar-autocommit
+                  printf '%s\n' "${files[@]}" > .etiquetar-autocommit-paths
+                  node dist/cli.mjs autocommit --yes \
+                      --message-file .etiquetar-autocommit \
+                      --paths-file .etiquetar-autocommit-paths
+                  rm -f .etiquetar-autocommit-paths
 
             - name: Check
               run: npm run check
-
             - name: Typecheck
               run: npm run typecheck
-
             - name: Test
               run: npm test
-
             - name: Build
               run: npm run build
-
             - name: Validate package
               run: npm run publint
-
             - name: Validate types
               run: npm run attw
-
             - name: Inspect package contents
               run: npm pack --dry-run
-
             - name: Validate publish manifest
               run: |
                   set -euo pipefail
@@ -72,54 +79,35 @@ jobs:
                   (cd "$tmp" && npm pkg fix >/dev/null 2>&1)
                   diff -u package.json "$tmp/package.json"
 
-            - name: Commit formatting changes to the open PR
-              if: always() && github.event_name == 'pull_request'
+    doctor:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pull-requests: write
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  fetch-tags: true
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+                  cache: npm
+            - run: npm ci && npm run build
+            - name: Check configuration and PR checklist
               env:
+                  GH_TOKEN: ${{ github.token }}
                   PR_NUMBER: ${{ github.event.pull_request.number }}
-                  PR_BRANCH: ${{ github.event.pull_request.head.ref }}
-                  PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-                  REPO: ${{ github.repository }}
+                  SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
               run: |
                   set -euo pipefail
-                  if [ ! -f /tmp/format-changes ]; then echo "No formatting changes file; skipping formatting commit."; exit 0; fi
-                  if [ "$PR_REPO" != "$REPO" ]; then
-                    echo "Pull request comes from a fork; GITHUB_TOKEN cannot push to it."
-                    echo "Run npm run format locally and push to the PR branch instead."
-                    exit 0
-                  fi
-
-                  # Only paths touched by `npm run format` may be committed;
-                  # later steps must not leak their changes into this commit.
-                  mapfile -d '' -t files < /tmp/format-changes
-                  if [ "${#files[@]}" -eq 0 ] || git diff --quiet -- "${files[@]}"; then
-                    echo "No formatting changes to commit."
-                    exit 0
-                  fi
-
-                  # Defensive loop guard: the bot's own formatting commit must
-                  # never be followed by another one from the synchronize run.
-                  if [ "$(git log -1 --format='%an')" = "github-actions[bot]" ] &&
-                     [ "$(git log -1 --format='%s')" = "style: apply automated formatting" ]; then
-                    echo "Last commit is already an automated formatting commit; skipping."
-                    exit 0
-                  fi
-
-                  # Checkout used github.sha (detached HEAD); recreate the PR
-                  # branch locally before committing. If the branch no longer
-                  # exists on the remote, skip the formatting commit.
-                  if ! git ls-remote --exit-code --heads origin "$PR_BRANCH" >/dev/null; then
-                    echo "PR branch '$PR_BRANCH' no longer exists on origin; skipping formatting commit."
-                    exit 0
-                  fi
-                  git checkout -B "$PR_BRANCH"
-                  git stash push -m "etiquetar formatting" -- "${files[@]}"
-                  git pull --rebase origin "$PR_BRANCH"
-                  git stash pop
-
-                  printf 'style: apply automated formatting\n' > .etiquetar-autocommit
-                  printf '%s\n' "${files[@]}" > .etiquetar-autocommit-paths
-                  node dist/cli.mjs autocommit --yes \
-                      --message-file .etiquetar-autocommit \
-                      --paths-file .etiquetar-autocommit-paths
-                  rm -f .etiquetar-autocommit-paths
-                  echo "Formatting commit pushed to PR #$PR_NUMBER ($PR_BRANCH)."
+                  args=(check --pr "$PR_NUMBER" --config .github/etiquetar.yml)
+                  if [ "$SAME_REPO" = "true" ]; then args+=(--comment); fi
+                  node dist/cli.mjs "${args[@]}"
+            - name: Smoke-test composite action
+              if: github.event.pull_request.head.repo.full_name == github.repository
+              uses: ./
+              with:
+                  config: .github/etiquetar.yml
+                  pr_comment: "false"
