@@ -1,27 +1,73 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
 import type { Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js";
 
-function gh(args: string[], input?: string): string {
-    return execFileSync("gh", args, { encoding: "utf8", input }).trim();
+const execFileAsync = promisify(execFile);
+
+function commandError(action: string, error: unknown): Error {
+    const detail = error instanceof Error ? error.message : String(error);
+    return new Error(`${action} failed: ${detail}`, { cause: error });
 }
 
-function git(args: string[]): string {
-    return execFileSync("git", args, { encoding: "utf8" }).trim();
+function gh(args: string[], input?: string): Promise<string> {
+    const action = `gh ${args.slice(0, 2).join(" ")}`;
+    return new Promise((resolve, reject) => {
+        const child = spawn("gh", args);
+        let stdout = "";
+        let stderr = "";
+        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+            stdout += chunk;
+        });
+        child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+            stderr += chunk;
+        });
+        child.on("error", (error) => reject(commandError(action, error)));
+        child.on("close", (code) => {
+            if (code === 0) {
+                resolve(stdout.trim());
+            } else {
+                reject(
+                    commandError(action, new Error(stderr.trim() || `exit code ${String(code)}`)),
+                );
+            }
+        });
+        child.stdin.end(input);
+    });
+}
+
+async function git(args: string[]): Promise<string> {
+    try {
+        const { stdout } = await execFileAsync("git", args);
+        return stdout.trim();
+    } catch (error) {
+        throw commandError(`git ${args[0] ?? ""}`, error);
+    }
 }
 
 function archiveDir(dir: string, name: string): string {
-    const out = join("/tmp/opencode", `${name}.tar.gz`);
+    const out = join(mkdtempSync(join(tmpdir(), "etiquetar-dist-")), `${name}.tar.gz`);
     execFileSync("tar", ["-czf", out, "-C", dir, "."]);
     return out;
+}
+
+function closingIssueNumbers(body: string): number[] {
+    const found = new Set<number>();
+    for (const match of body.matchAll(
+        /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi,
+    )) {
+        found.add(Number(match[1]));
+    }
+    return [...found];
 }
 
 /** GitHub adapter backed by `gh` and `git`; works in Actions and locally. */
 export function createGhAdapter(): PlatformAdapter {
     return {
         async getPullRequest(number: number): Promise<PullRequest> {
-            const json = gh([
+            const json = await gh([
                 "pr",
                 "view",
                 String(number),
@@ -35,18 +81,19 @@ export function createGhAdapter(): PlatformAdapter {
                 body: string;
                 state: string;
             };
+            const body = data.body ?? "";
             return {
                 number: data.number,
                 title: data.title,
                 labels: data.labels.map((label) => label.name),
-                body: data.body ?? "",
+                body,
                 merged: data.state === "MERGED",
-                closesIssues: [],
+                closesIssues: closingIssueNumbers(body),
             };
         },
 
         async getIssue(number: number): Promise<Issue> {
-            const json = gh(["issue", "view", String(number), "--json", "number,title,labels"]);
+            const json = await gh(["issue", "view", String(number), "--json", "number,title,labels"]);
             const data = JSON.parse(json) as {
                 number: number;
                 title: string;
@@ -60,12 +107,14 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async getLatestTag(prefix: string): Promise<Tag | undefined> {
-            const tags = git(["tag", "--list", `${prefix}*`, "--sort=-v:refname"]).split("\n");
+            const tags = (await git(["tag", "--list", `${prefix}*`, "--sort=-v:refname"])).split(
+                "\n",
+            );
             const name = tags.find(Boolean);
             if (!name) {
                 return undefined;
             }
-            return { name, sha: git(["rev-list", "-n", "1", name]) };
+            return { name, sha: await git(["rev-list", "-n", "1", name]) };
         },
 
         async getHeadSha(): Promise<string> {
@@ -73,54 +122,84 @@ export function createGhAdapter(): PlatformAdapter {
         },
 
         async isSkipAuthorized(number: number, label: string): Promise<boolean> {
-            let actor: string;
+            let timeline: Array<{ event: string; label?: { name: string }; actor?: { login: string } }>;
             try {
-                actor = gh([
-                    "api",
-                    "repos/{owner}/{repo}/issues/{number}/timeline",
-                    "-f",
-                    `number=${number}`,
-                    "--arg",
-                    "label",
-                    label,
-                    "--jq",
-                    `[.[] | select(.event=="labeled" and .label.name==$label) | .actor.login] | last // ""`,
-                ]);
+                timeline = JSON.parse(
+                    await gh([
+                        "api",
+                        "repos/{owner}/{repo}/issues/{number}/timeline",
+                        "-f",
+                        `number=${number}`,
+                        "--paginate",
+                        "--slurp",
+                    ]),
+                );
             } catch {
                 return false;
             }
-            if (!actor) {
+            if (!timeline.some((event) => event.event === "labeled" && event.label?.name === label)) {
                 return false;
             }
+            let labels: string[];
             try {
-                const permission = gh([
-                    "api",
-                    `repos/{owner}/{repo}/collaborators/${actor}/permission`,
-                    "--jq",
-                    ".permission",
-                ]);
-                return permission === "admin" || permission === "maintain";
+                labels = JSON.parse(
+                    await gh([
+                        "api",
+                        "repos/{owner}/{repo}/issues/{number}/labels",
+                        "-f",
+                        `number=${number}`,
+                        "--paginate",
+                        "--slurp",
+                        "--jq",
+                        "[.[] | .name]",
+                    ]),
+                ) as string[];
             } catch {
                 return false;
             }
+            if (!labels.includes(label)) {
+                return false;
+            }
+            const actors = new Set(
+                timeline
+                    .filter((event) => event.event === "labeled" && event.label?.name === label)
+                    .map((event) => event.actor?.login)
+                    .filter((actor): actor is string => Boolean(actor)),
+            );
+            for (const actor of actors) {
+                try {
+                    const permission = await gh([
+                        "api",
+                        `repos/{owner}/{repo}/collaborators/${actor}/permission`,
+                        "--jq",
+                        ".permission",
+                    ]);
+                    if (permission === "admin" || permission === "maintain") {
+                        return true;
+                    }
+                } catch {
+                    // Not a collaborator (or 404); check remaining actors.
+                }
+            }
+            return false;
         },
 
         async commitFiles(paths: string[], message: string): Promise<void> {
             if (paths.length === 0) {
                 return;
             }
-            git(["add", "--", ...paths]);
-            const staged = git(["diff", "--cached", "--name-only"]);
+            await git(["add", "--", ...paths]);
+            const staged = await git(["diff", "--cached", "--name-only", "--", ...paths]);
             if (!staged) {
                 return;
             }
-            git(["commit", "-m", message]);
-            git(["push"]);
+            await git(["commit", "-m", message, "--", ...paths]);
+            await git(["push", "origin", "HEAD"]);
         },
 
         async createTag(name: string, sha: string): Promise<void> {
-            git(["tag", name, sha]);
-            git(["push", "origin", name]);
+            await git(["tag", name, sha]);
+            await git(["push", "origin", name]);
         },
 
         async createRelease(input: {
@@ -141,29 +220,22 @@ export function createGhAdapter(): PlatformAdapter {
             for (const asset of input.assets) {
                 args.push(asset);
             }
-            gh(args);
+            await gh(args);
         },
 
         async postPrComment(number: number, marker: string, body: string): Promise<void> {
-            const existing = (() => {
-                try {
-                    return gh([
-                        "pr",
-                        "view",
-                        String(number),
-                        "--json",
-                        "comments",
-                        "--jq",
-                        ".comments | map({id: .id, body: .body})",
-                    ]);
-                } catch {
-                    return "[]";
-                }
-            })();
-            const comments = JSON.parse(existing) as Array<{ id: string; body: string }>;
+            const json = await gh([
+                "api",
+                `repos/{owner}/{repo}/issues/${number}/comments`,
+                "--paginate",
+                "--slurp",
+                "--jq",
+                "[.[] | {id: .id, body: .body}]",
+            ]);
+            const comments = JSON.parse(json) as Array<{ id: string; body: string }>;
             const found = comments.find((comment) => comment.body.includes(marker));
             if (found) {
-                gh([
+                await gh([
                     "api",
                     `repos/{owner}/{repo}/issues/comments/${found.id}`,
                     "-X",
@@ -172,13 +244,13 @@ export function createGhAdapter(): PlatformAdapter {
                     `body=${body}`,
                 ]);
             } else {
-                gh(["pr", "comment", String(number), "--body-file", "-"], body);
+                await gh(["pr", "comment", String(number), "--body-file", "-"], body);
             }
         },
     };
 }
 
-/** Pack `dist.dir` into a tarball under /tmp/opencode for release attachment. */
+/** Pack `dist.dir` into a tarball under a fresh temp directory for release attachment. */
 export function packDist(dir: string, version: string): string {
     if (!existsSync(dir) || !statSync(dir).isDirectory()) {
         throw new Error(`dist.dir '${dir}' is not a directory`);
@@ -193,6 +265,10 @@ export function runDistCommands(command: string | string[] | null): void {
     }
     const commands = [command].flat();
     for (const line of commands) {
-        execFileSync(line, { stdio: "inherit", shell: "/bin/sh" });
+        try {
+            execFileSync("/bin/sh", ["-c", line], { stdio: "inherit" });
+        } catch (error) {
+            throw commandError(`dist command '${line}'`, error);
+        }
     }
 }
