@@ -217,10 +217,7 @@ const filesSchema = z
         /** Template for the version heading. Supports {version} and {release_url}. */
         changelog_title_template: z.string().min(1).default("## [{version}]({release_url})"),
         /** Template for each PR/commit entry. Supports {commit_title}, {commit_url}, {commit_msg}, {pr_number}. */
-        changelog_entry_template: z
-            .string()
-            .min(1)
-            .default("- [{commit_title}]({commit_url})\n{commit_msg}"),
+        changelog_entry_template: z.string().min(1).default("- [{commit_title}]({commit_url})"),
         apply_changes: z.boolean().default(true),
     })
     .prefault({});

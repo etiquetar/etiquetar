@@ -95,24 +95,35 @@ function restoreSnapshot(snapshot: Map<string, string | null>): void {
 }
 
 /** Release link and deterministic dist asset name for the changelog footer. */
-function changelogContext(config: Config, plan: ReleasePlan, pr: PullRequest): ChangelogContext {
+async function changelogContext(
+    config: Config,
+    plan: ReleasePlan,
+    pr: PullRequest,
+    adapter: PlatformAdapter,
+): Promise<ChangelogContext> {
     const slug = repositorySlug();
     const releaseUrl = slug
         ? `https://github.com/${slug}/releases/tag/${encodeURIComponent(plan.tag)}`
         : undefined;
     const distDir = config.workflow.dist.dir;
     const assets = distDir ? [`dist-${plan.version}-${basename(distDir)}.tar.gz`] : [];
-    const entries =
-        plan.sources.includes("release_at") || !pr.title
-            ? []
-            : [
-                  {
-                      commitTitle: pr.title,
-                      commitUrl: slug ? `https://github.com/${slug}/pull/${pr.number}` : undefined,
-                      commitMsg: pr.body?.trim() || undefined,
-                      prNumber: pr.number,
-                  },
-              ];
+    const commits = plan.sources.includes("release_at")
+        ? []
+        : ((await adapter.getPrCommits?.(pr.number)) ?? []);
+    const entries = commits.map((commit) => ({
+        commitTitle: commit.messageHeadline,
+        commitUrl: slug ? `https://github.com/${slug}/commit/${commit.sha}` : undefined,
+        commitMsg: commit.messageBody?.trim() || undefined,
+        prNumber: pr.number,
+    }));
+    if (entries.length === 0 && !plan.sources.includes("release_at") && pr.title) {
+        entries.push({
+            commitTitle: pr.title,
+            commitUrl: slug ? `https://github.com/${slug}/pull/${pr.number}` : undefined,
+            commitMsg: pr.body?.trim() || undefined,
+            prNumber: pr.number,
+        });
+    }
     return { releaseUrl, assets, entries };
 }
 
@@ -257,7 +268,11 @@ export async function applyRelease(
         snapshot = write ? snapshotFiles(files) : undefined;
         changed = write ? deps.applyVersionPatterns(files, plan.version) : [];
         trace = write
-            ? deps.writeOutputs(files, effectivePlan, changelogContext(config, effectivePlan, pr))
+            ? deps.writeOutputs(
+                  files,
+                  effectivePlan,
+                  await changelogContext(config, effectivePlan, pr, adapter),
+              )
             : [];
         if (dryRun) {
             return { plan: effectivePlan, diagnostics, skipped: true, skipReason: "dry-run" };

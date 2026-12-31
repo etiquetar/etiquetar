@@ -7,7 +7,7 @@ import { type Config, parseConfigDocument } from "../config.js";
 import { type ApplyDeps, applyRelease, checkPr } from "./apply.js";
 import { applyVersionPatterns, writeOutputs } from "./files.js";
 import { VersionChangeError } from "./plan.js";
-import type { PlatformAdapter, PullRequest } from "./types.js";
+import type { Commit, PlatformAdapter, PullRequest } from "./types.js";
 
 const config: Config = parseConfigDocument(`
 workflow:
@@ -56,6 +56,7 @@ function mockAdapter(labels: string[] = ["feature"], skipAuthorized = false) {
         getHeadSha: vi.fn(async () => "def"),
         isSkipAuthorized: vi.fn(async () => skipAuthorized),
         isAncestor: vi.fn(async (_ancestor: string, _descendant: string) => false),
+        getPrCommits: vi.fn(async (): Promise<Commit[]> => []),
         commitFiles: vi.fn(async () => {}),
         createTag: vi.fn(async () => {}),
         createRelease: vi.fn(async () => {}),
@@ -140,6 +141,48 @@ describe("applyRelease with mocked adapter and deps", () => {
         await applyRelease(config, adapter, 42, {}, deps);
         expect(adapter.createRelease).toHaveBeenCalledWith(
             expect.objectContaining({ prerelease: true }),
+        );
+    });
+
+    it("renders changelog entries from the PR commit messages", async () => {
+        const adapter = mockAdapter();
+        adapter.getPrCommits.mockResolvedValue([
+            { sha: "aaa", messageHeadline: "feat: first commit", messageBody: "Details 1" },
+            { sha: "bbb", messageHeadline: "fix: second commit", messageBody: "" },
+        ]);
+        const configWithChangelog = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                files: { ...config.workflow.files, changelog_file: "CHANGELOG.md" },
+            },
+        };
+        const deps = {
+            ...mockDeps(),
+            writeOutputs: vi.fn(() => []),
+            applyVersionPatterns: vi.fn(() => []),
+            commitFiles: vi.fn(async () => {}),
+        };
+        await applyRelease(configWithChangelog, adapter, 42, {}, deps);
+        expect(deps.writeOutputs).toHaveBeenCalledWith(
+            configWithChangelog.workflow.files,
+            expect.anything(),
+            expect.objectContaining({
+                entries: [
+                    {
+                        commitTitle: "feat: first commit",
+                        commitUrl: expect.stringContaining("/commit/aaa"),
+                        commitMsg: "Details 1",
+                        prNumber: 42,
+                    },
+                    {
+                        commitTitle: "fix: second commit",
+                        commitUrl: expect.stringContaining("/commit/bbb"),
+                        commitMsg: undefined,
+                        prNumber: 42,
+                    },
+                ],
+            }),
         );
     });
 
