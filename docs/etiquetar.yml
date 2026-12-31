@@ -317,8 +317,10 @@ workflow:
         # bullet for an impact/release label on the PR itself, and an
         # `issues_labels` bullet for such a label on an issue the PR closes
         # (Closes/Fixes/Resolves #N) — plus a note that an authorized
-        # skip_version_label (see policies above) skips the release when no
-        # source decides.
+        # skip_version_label (see policies above) is an optional, explicit
+        # owner/admin bypass: it skips the release only when no source decides,
+        # never overrides a decision, and requires the last application of the
+        # label to have been made by an admin or maintainer.
         pr_comment: true
         # Marker identifying that single comment. Default
         # "<!-- etiquetar:release-summary -->"; must be non-empty, and a
