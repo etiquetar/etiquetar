@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.6.5](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.5)
+
+- ci: use RELEASE_TOKEN for bump push under main protection (#68)
+
+- Release: [5.6.5](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.5)
+- Dist: dist-5.6.5-dist.tar.gz
+
 ## [5.6.4](https://github.com/etiquetar/etiquetar/releases/tag/v5.6.4)
 
 - ci: consolidate into quality.yml and publish.yml with two jobs (#66)
