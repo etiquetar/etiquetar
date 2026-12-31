@@ -600,7 +600,7 @@ version:
         });
     });
 
-    it("rejects a pr_name title matching two impact categories as ambiguous, naming the patterns", () => {
+    it("rejects a pr_name title matching two impacts as ambiguous, naming patterns", () => {
         const overlapping = parseConfigDocument(`
 workflow:
     label: { major: breaking, minor: feature, patch: fix }
@@ -636,7 +636,11 @@ version: { format: "{major}.{minor}.{patch}" }
         expect(error.message).toContain("minor");
         const nullReleaseAt = prNameConfig("pr_name, pr_labels", "null");
         const nullError = catchVersionError(() =>
-            decideChange(nullReleaseAt, { pr: pr(["release:rc"], "feat: something"), issues: [] }, false),
+            decideChange(
+                nullReleaseAt,
+                { pr: pr(["release:rc"], "feat: something"), issues: [] },
+                false,
+            ),
         );
         expect(nullError.reason).toBe("below-minimum");
         expect(nullError.message).toContain("source 'pr_name'");
