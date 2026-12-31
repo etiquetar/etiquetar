@@ -30,19 +30,19 @@
 
 ## Configuration contract
 
-- `workflow` has four groups: `label`/`pr_name`/`release`/`policies` (version
+- `workflow` has four groups: `label`/`pr_title`/`release`/`policies` (version
   decision), `files` (text edits and committed outputs), `dist` (consumer
   build command and directory attached to a release, never committed) and
   `publish` (tag, release, dry-run, PR comment). The root document must be a
   YAML object with `workflow`; every object is strict (unknown keys fail at
-  parse). `label`/`release`/`policies` are required, while `pr_name`/`files`/
+  parse). `label`/`release`/`policies` are required, while `pr_title`/`files`/
   `dist`/`publish` may be omitted entirely and then take schema defaults.
 - Defaults live in the Zod schemas; do not duplicate them in other code.
   Documentation may mirror a default when explaining a key, but the schema is
   the single source of truth in code and wins if the two drift.
 - `policies.sources` is priority order, not a union, with no fallthrough: the
   first source with a decision decides — a matching title pattern for
-  canonical `pr_name`, an impact or release label for canonical `pr_labels`
+  canonical `pr_title`, an impact or release label for canonical `pr_labels`
   or `issues_labels` (labels collected only from issues the PR closes via
   `Closes`/`Fixes`/`Resolves #N` in the PR body, deduplicated, inaccessible
   ones silently skipped; using it triggers fetching those issues). Legacy
@@ -55,14 +55,14 @@
   `VersionChangeError`, except an authorized `policies.skip_version_label`
   (default `skip-version`) which succeeds with no plan, and a dry-run missing
   decision, which is swallowed and returns no plan.
-- `workflow.pr_name` holds `major`/`minor`/`patch` lists (default empty) of
+- `workflow.pr_title` holds `major`/`minor`/`patch` lists (default empty) of
   case-insensitive regexps matched against the PR title. Patterns are
   validated at parse (1–500 chars, must compile, nested quantifiers rejected)
-  even when unused, but are inert unless `pr_name` is in `policies.sources`.
+  even when unused, but are inert unless `pr_title` is in `policies.sources`.
   Title matches yield impacts only (release formats come only from labels)
   and obey the normal ambiguity and `release_at` rules.
 - `workflow.release.release_at` is required with no default; `null` is only
-  valid as an explicit value. `null` blocks impact labels and `pr_name`
+  valid as an explicit value. `null` blocks impact labels and `pr_title`
   impacts alike (only a release-format label authorizes), and a format hit
   counts as `patch` for the minimum, so it fails below-minimum when
   `release_at` is `minor`/`major`. `policies.tag_prefix` defaults to `v`
@@ -139,10 +139,10 @@
 - Bump with `npm version patch|minor|major --no-git-tag-version` in a PR, then
   merge with squash. `publish.yml` publishes the exact version and creates the
   GitHub Release on `push` to `main`.
-- Maintain the moving major tag (`v3` at the time of writing) pointing at the
-  latest release commit so `uses: etiquetar/etiquetar@v3` works. This step is
+- Maintain the moving major tag (`v4` at the time of writing) pointing at the
+  latest release commit so `uses: etiquetar/etiquetar@v4` works. This step is
   manual: `publish.yml` only creates the exact `v<version>` GitHub Release and
-  never moves `v3`, so a maintainer must fast-forward the major tag after each
+  never moves `v4`, so a maintainer must fast-forward the major tag after each
   publish. Previous major tags (such as `v2`) stay frozen at their last
   release for existing consumers.
 

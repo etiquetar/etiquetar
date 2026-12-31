@@ -34,13 +34,13 @@ workflow:
 `);
 }
 
-function parsePrName(body: string) {
+function parsePrTitle(body: string) {
     const indented = body
         .trim()
         .split("\n")
         .map((line) => `        ${line}`)
         .join("\n");
-    return parseConfigDocument(`workflow:\n${baseWorkflow}    pr_name:\n${indented}\n`);
+    return parseConfigDocument(`workflow:\n${baseWorkflow}    pr_title:\n${indented}\n`);
 }
 
 describe("versionPattern validation", () => {
@@ -178,10 +178,10 @@ describe("policies.sources", () => {
         ]);
     });
 
-    it("accepts canonical pr_name/pr_labels/issues_labels unchanged", () => {
-        const sources: Source[] = parseSources("[pr_name, pr_labels, issues_labels]").workflow
+    it("accepts canonical pr_title/pr_labels/issues_labels unchanged", () => {
+        const sources: Source[] = parseSources("[pr_title, pr_labels, issues_labels]").workflow
             .policies.sources;
-        expect(sources).toEqual(["pr_name", "pr_labels", "issues_labels"]);
+        expect(sources).toEqual(["pr_title", "pr_labels", "issues_labels"]);
     });
 
     it("rejects unknown sources", () => {
@@ -213,18 +213,24 @@ describe("policies.sources", () => {
         expect(() => parseSources("[pr_labels, pr_labels]")).toThrowError(/duplicate source/);
     });
 
+    it("rejects the removed pr-name source value", () => {
+        const removed = ["pr", "name"].join("_");
+        expect(() => parseSources(`[${removed}]`)).toThrowError();
+        expect(() => parseSources(`[${removed}, pr_title]`)).toThrowError();
+    });
+
     it("accepts distinct sources including aliases", () => {
-        expect(parseSources("[pr_name, pr, issues]").workflow.policies.sources).toEqual([
-            "pr_name",
+        expect(parseSources("[pr_title, pr, issues]").workflow.policies.sources).toEqual([
+            "pr_title",
             "pr_labels",
             "issues_labels",
         ]);
     });
 });
 
-describe("pr_name", () => {
+describe("pr_title", () => {
     it("defaults to empty arrays when omitted", () => {
-        expect(parseSources("[pr]").workflow.pr_name).toEqual({
+        expect(parseSources("[pr]").workflow.pr_title).toEqual({
             major: [],
             minor: [],
             patch: [],
@@ -232,43 +238,61 @@ describe("pr_name", () => {
     });
 
     it("defaults missing impacts to empty arrays", () => {
-        expect(parsePrName("major: ['^breaking']").workflow.pr_name).toEqual({
+        expect(parsePrTitle("major: ['^breaking']").workflow.pr_title).toEqual({
             major: ["^breaking"],
             minor: [],
             patch: [],
         });
     });
 
-    it("accepts valid regex patterns per impact", () => {
-        const config = parsePrName(`
+    it("accepts valid regex patterns per impact via the canonical pr_title key", () => {
+        const config = parsePrTitle(`
 major: ["^feat!:", "^breaking"]
 minor: ["^feat", "^feature"]
 patch: ["^fix"]
 `);
-        expect(config.workflow.pr_name).toEqual({
+        expect(config.workflow.pr_title).toEqual({
             major: ["^feat!:", "^breaking"],
             minor: ["^feat", "^feature"],
             patch: ["^fix"],
         });
     });
 
+    it("rejects the removed pr-name workflow key", () => {
+        const removed = ["pr", "name"].join("_");
+        expect(() =>
+            parseConfigDocument(
+                `workflow:\n${baseWorkflow}    ${removed}: { major: ["^breaking"] }\n`,
+            ),
+        ).toThrowError();
+    });
+
+    it("rejects the removed pr-name key alongside pr_title", () => {
+        const removed = ["pr", "name"].join("_");
+        expect(() =>
+            parseConfigDocument(
+                `workflow:\n${baseWorkflow}    ${removed}: { major: ["^a"] }\n    pr_title: { patch: ["^b"] }\n`,
+            ),
+        ).toThrowError();
+    });
+
     it("rejects invalid regex patterns with a contextual issue path", () => {
-        expect(() => parsePrName('major: ["("]')).toThrowError(/invalid pr_name regex/);
+        expect(() => parsePrTitle('major: ["("]')).toThrowError(/invalid pr_title regex/);
 
         let thrown: unknown;
         try {
-            parsePrName('major: ["("]');
+            parsePrTitle('major: ["("]');
         } catch (error) {
             thrown = error;
         }
         const issues = (thrown as { issues?: Array<{ path: (string | number)[] }> })?.issues;
-        expect(issues?.some((issue) => issue.path.join(".") === "workflow.pr_name.major.0")).toBe(
+        expect(issues?.some((issue) => issue.path.join(".") === "workflow.pr_title.major.0")).toBe(
             true,
         );
     });
 
     it("rejects nested quantifiers such as (a+){2,}", () => {
-        expect(() => parsePrName('patch: ["(a+){2,}"]')).toThrowError(
+        expect(() => parsePrTitle('patch: ["(a+){2,}"]')).toThrowError(
             /nested quantifiers are not allowed/,
         );
     });
@@ -279,6 +303,6 @@ describe("docs/etiquetar.yml sample", () => {
         const sample = readFileSync(new URL("../docs/etiquetar.yml", import.meta.url), "utf8");
         const config = parseConfigDocument(sample);
         expect(config.workflow.policies.sources).toEqual(["pr_labels"]);
-        expect(config.workflow.pr_name).toEqual({ major: [], minor: [], patch: [] });
+        expect(config.workflow.pr_title).toEqual({ major: [], minor: [], patch: [] });
     });
 });

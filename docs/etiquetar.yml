@@ -20,7 +20,7 @@
 # - Required groups: `label` (major/minor/patch, each a non-empty string),
 #   `release` (`release_at` is REQUIRED and nullable — see below; `labels`
 #   defaults to {}), and `policies` (`sources` is a non-empty array).
-# - Optional groups: `pr_name`, `files`, `dist` and `publish` may be omitted
+# - Optional groups: `pr_title`, `files`, `dist` and `publish` may be omitted
 #   entirely; each then defaults to {} and every key inside takes its schema
 #   default (noted per key below). `version` defaults to {} and is delegated
 #   to @etiquetar/etiquetar-semver; an invalid `version` block fails parsing
@@ -55,15 +55,15 @@ workflow:
     # key is omitted. Every pattern is validated at parse time (min 1 char,
     # max 500 chars, must compile as a regexp, nested quantifiers rejected
     # as a ReDoS guard) even when unused, but the patterns are inert unless
-    # `pr_name` is listed in policies.sources below. A title match yields
+    # `pr_title` is listed in policies.sources below. A title match yields
     # only an impact (major/minor/patch); release formats still come only
     # from labels. A title match is subject to the same ambiguity and
     # release_at rules as labels: distinct matching impacts fail with
     # VersionChangeError, and release_at may still keep a below-minimum
     # impact from authorizing a release. The matched pattern strings
     # themselves (deduplicated) are the evidence labels recorded for a
-    # `pr_name` decision. Conventional commits example:
-    # pr_name:
+    # `pr_title` decision. Conventional commits example:
+    # pr_title:
     #     major: ['^[a-z]+(\([^)]*\))?!:']
     #     minor: ['^feat(\([^)]*\))?:']
     #     patch: ['^fix(\([^)]*\))?:']
@@ -72,7 +72,7 @@ workflow:
         # Minimum impact that authorizes a release: patch, minor, major or
         # null. The key is REQUIRED with no default; `null` is only valid as
         # an explicit value. With patch, any bump releases; with null, impact
-        # hits never authorize a release — neither impact labels nor pr_name
+        # hits never authorize a release — neither impact labels nor pr_title
         # title matches — only a release format label in `labels` decides.
         # A release format hit counts as patch for this minimum, so a format
         # label alone fails (below-minimum) when release_at is minor/major.
@@ -89,16 +89,16 @@ workflow:
     policies:
         # Priority order, NOT a union. Take the first source with a decision;
         # that source must be unambiguous (exactly one decision), with no
-        # fallthrough to later sources. Canonical source names are `pr_name`
-        # (PR title patterns from `workflow.pr_name`), `pr_labels` (PR labels)
+        # fallthrough to later sources. Canonical source names are `pr_title`
+        # (PR title patterns from `workflow.pr_title`), `pr_labels` (PR labels)
         # and `issues_labels` (labels collected from issues closed by the PR;
         # using it triggers fetching those issues). For the label sources a
-        # decision is any impact or release label; for `pr_name` it is any
+        # decision is any impact or release label; for `pr_title` it is any
         # matching title pattern. Legacy `pr` and `issues` are still accepted
         # as aliases for `pr_labels` and `issues_labels`, but duplicates after
         # alias normalization are rejected at parse time — [pr, pr_labels],
         # [issues, issues_labels] and exact repeats all fail. Examples:
-        # [pr_name, pr_labels, issues_labels], or just [pr_labels] as below.
+        # [pr_title, pr_labels, issues_labels], or just [pr_labels] as below.
         #
         # Only a source with NO hit is skipped. The first source with a hit
         # is terminal: ambiguity there throws, and a single hit below
@@ -189,7 +189,7 @@ workflow:
         # decision_trace_file: JSON object (4-space indent, trailing newline)
         # with exactly the keys {sources, labels, change, current, version,
         # released}. `labels` are all labels present on the deciding source
-        # (lowercased, deduplicated), or the matched pr_name patterns when
+        # (lowercased, deduplicated), or the matched pr_title patterns when
         # the title decided. `released` is true only when a release will
         # actually be created (create_tag && create_release, no skip_release).
         decision_trace_file: null
@@ -270,7 +270,7 @@ workflow:
         # what merging will do. Never contains version numbers. Only used on
         # the open-PR check path; ignored on the release path. The checklist
         # is source-aware: bullets follow policies.sources, in order — a
-        # `pr_name` bullet for a matching PR title pattern, a `pr_labels`
+        # `pr_title` bullet for a matching PR title pattern, a `pr_labels`
         # bullet for an impact/release label on the PR itself, and an
         # `issues_labels` bullet for such a label on an issue the PR closes
         # (Closes/Fixes/Resolves #N) — plus a note that an authorized

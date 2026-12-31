@@ -297,7 +297,7 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(result.plan?.sources).toEqual(["issues_labels"]);
     });
 
-    it("does not collect issues when only pr_name is a policy source", async () => {
+    it("does not collect issues when only pr_title is a policy source", async () => {
         const adapter = mockAdapter([]);
         adapter.getPullRequest.mockResolvedValueOnce({
             number: 42,
@@ -307,17 +307,17 @@ describe("applyRelease with mocked adapter and deps", () => {
             merged: true,
             closesIssues: [7],
         });
-        const base = configWithSources(["pr_name"]);
-        const prNameConfig: Config = {
+        const base = configWithSources(["pr_title"]);
+        const prTitleConfig: Config = {
             ...base,
             workflow: {
                 ...base.workflow,
-                pr_name: { major: [], minor: ["^feat(\\([^)]*\\))?:"], patch: [] },
+                pr_title: { major: [], minor: ["^feat(\\([^)]*\\))?:"], patch: [] },
             },
         };
-        const result = await applyRelease(prNameConfig, adapter, 42, {}, mockDeps());
+        const result = await applyRelease(prTitleConfig, adapter, 42, {}, mockDeps());
         expect(adapter.getIssue).not.toHaveBeenCalled();
-        expect(result.plan?.sources).toEqual(["pr_name"]);
+        expect(result.plan?.sources).toEqual(["pr_title"]);
     });
 });
 

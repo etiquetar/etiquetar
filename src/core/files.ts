@@ -197,8 +197,8 @@ export function writeOutputs(files: WorkflowConfig["files"], plan: ReleasePlan):
 }
 
 function sourceChecklistItem(source: Source, impactLabels: string): string {
-    if (source === "pr_name") {
-        return "- [ ] PR title matches a `pr_name` pattern for the intended impact (major, minor or patch)";
+    if (source === "pr_title") {
+        return "- [ ] PR title matches a `pr_title` pattern for the intended impact (major, minor or patch)";
     }
     if (source === "pr_labels") {
         return `- [ ] Impact or release label on the PR itself (\`pr_labels\`): ${impactLabels}`;

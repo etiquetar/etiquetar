@@ -51,6 +51,31 @@ function jsonLines(...pages: unknown[]): string {
     return pages.map((page) => JSON.stringify(page)).join("\n");
 }
 
+/** Timeline/labels must use the literal issue number: `{number}` is not a
+ * placeholder `gh api` expands, and `-f number=…` would turn the GET into a POST. */
+function expectLiteralIssuePaths(calls: string[][]): void {
+    for (const args of calls) {
+        for (const arg of args) {
+            expect(arg).not.toContain("{number}");
+        }
+        expect(args).not.toContain("-f");
+        expect(args.some((arg) => arg.startsWith("number="))).toBe(false);
+    }
+    expect(calls.find((args) => args.some((arg) => arg.endsWith("/timeline")))).toEqual([
+        "api",
+        "repos/{owner}/{repo}/issues/42/timeline",
+        "--paginate",
+        "--slurp",
+    ]);
+    expect(calls.find((args) => args.some((arg) => arg.endsWith("/labels")))).toEqual([
+        "api",
+        "repos/{owner}/{repo}/issues/42/labels",
+        "--paginate",
+        "--jq",
+        ".[] | .name",
+    ]);
+}
+
 /** Mock callback-style `execFile("git", args, callback)` used by `promisify`. */
 function gitRespond(stdoutByArgs: (args: string[]) => string): void {
     execFile.mockImplementation(
@@ -122,6 +147,7 @@ describe("createGhAdapter", () => {
         expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
         const calls = ghCalls();
         expect(calls.length).toBeGreaterThanOrEqual(3);
+        expectLiteralIssuePaths(calls);
         for (const args of calls) {
             expect(args.includes("--slurp") && args.includes("--jq")).toBe(false);
         }
@@ -130,6 +156,34 @@ describe("createGhAdapter", () => {
                 args.some((arg) => arg.includes("/collaborators/alice/permission")),
             ),
         ).toBe(true);
+    });
+
+    it("uses literal issue paths for timeline/labels, with no {number} placeholder or -f number=", async () => {
+        const timeline = JSON.stringify([
+            [{ event: "labeled", label: { name: "skip-version" }, actor: { login: "alice" } }],
+        ]);
+        ghRespond((args) => {
+            if (args.some((arg) => arg.includes("/timeline"))) return timeline;
+            if (args.some((arg) => arg.includes("/labels"))) return '"skip-version"';
+            return "admin";
+        });
+
+        expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        const calls = ghCalls();
+        expect(calls[0]).toEqual([
+            "api",
+            "repos/{owner}/{repo}/issues/42/timeline",
+            "--paginate",
+            "--slurp",
+        ]);
+        expect(calls[1]).toEqual([
+            "api",
+            "repos/{owner}/{repo}/issues/42/labels",
+            "--paginate",
+            "--jq",
+            ".[] | .name",
+        ]);
+        expectLiteralIssuePaths(calls);
     });
 
     it("finds a labeled event on a later --slurp page", async () => {
@@ -147,6 +201,7 @@ describe("createGhAdapter", () => {
         });
 
         expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        expectLiteralIssuePaths(ghCalls());
         expect(
             ghCalls().some((args) =>
                 args.some((arg) => arg.includes("/collaborators/carol/permission")),
@@ -177,6 +232,7 @@ describe("createGhAdapter", () => {
 
         expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
         const calls = ghCalls();
+        expectLiteralIssuePaths(calls);
         expect(calls.some((args) => args.some((arg) => arg.includes("?x=1")))).toBe(false);
         expect(calls.some((args) => args.some((arg) => arg.includes("../")))).toBe(false);
         expect(
@@ -259,6 +315,7 @@ describe("createGhAdapter", () => {
         });
 
         expect(await createGhAdapter().isSkipAuthorized(42, "skip-version")).toBe(true);
+        expectLiteralIssuePaths(ghCalls());
         expect(
             ghCalls().some((args) =>
                 args.some((arg) => arg.includes("/collaborators/alice/permission")),

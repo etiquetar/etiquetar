@@ -5,11 +5,11 @@ import { z } from "zod";
 
 const impact = z.enum(["major", "minor", "patch"]);
 
-export type Source = "pr_name" | "pr_labels" | "issues_labels";
+export type Source = "pr_title" | "pr_labels" | "issues_labels";
 
 /** Decision source; legacy `pr`/`issues` aliases normalize to canonical names. */
 const source = z
-    .enum(["pr_name", "pr_labels", "issues_labels", "pr", "issues"])
+    .enum(["pr_title", "pr_labels", "issues_labels", "pr", "issues"])
     .transform(
         (value): Source =>
             value === "pr" ? "pr_labels" : value === "issues" ? "issues_labels" : value,
@@ -110,7 +110,7 @@ const labelSchema = z.strictObject({
     patch: z.string().min(1),
 });
 
-const prNamePattern = z
+const prTitlePattern = z
     .string()
     .min(1)
     .max(500)
@@ -120,22 +120,22 @@ const prNamePattern = z
         } catch {
             ctx.addIssue({
                 code: "custom",
-                message: `invalid pr_name regex '${value}'`,
+                message: `invalid pr_title regex '${value}'`,
             });
         }
         if (hasNestedQuantifiers(value)) {
             ctx.addIssue({
                 code: "custom",
-                message: `nested quantifiers are not allowed in pr_name regex '${value}'`,
+                message: `nested quantifiers are not allowed in pr_title regex '${value}'`,
             });
         }
     });
 
-const prNameSchema = z
+const prTitleSchema = z
     .strictObject({
-        major: z.array(prNamePattern).default([]),
-        minor: z.array(prNamePattern).default([]),
-        patch: z.array(prNamePattern).default([]),
+        major: z.array(prTitlePattern).default([]),
+        minor: z.array(prTitlePattern).default([]),
+        patch: z.array(prTitlePattern).default([]),
     })
     .prefault({});
 
@@ -228,7 +228,7 @@ export const workflowConfigSchema = z.strictObject({
     label: labelSchema,
     release: releaseSchema,
     policies: policiesSchema,
-    pr_name: prNameSchema,
+    pr_title: prTitleSchema,
     files: filesSchema,
     dist: distSchema,
     publish: publishSchema,

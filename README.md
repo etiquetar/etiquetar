@@ -30,7 +30,7 @@ jobs:
             - uses: actions/checkout@v6
               with:
                   fetch-depth: 0
-            - uses: etiquetar/etiquetar@v3
+            - uses: etiquetar/etiquetar@v4
               with:
                   config: docs/etiquetar.yml
 ```
@@ -60,7 +60,7 @@ and is delegated to `@etiquetar/etiquetar-semver`.
 | `label`          | yes                | `major`/`minor`/`patch` impact label names (all three required, non-empty).                                                                                             |
 | `release`        | yes                | `release_at` is required (see below); `labels` (format → label name) defaults to `{}`.                                                                                  |
 | `policies`       | yes                | `sources` required (min 1); `tag_prefix` defaults to `"v"`; `skip_version_label` defaults to `"skip-version"`.                                                          |
-| `pr_name`        | no (defaults `{}`) | `major`/`minor`/`patch` title-pattern lists, each default `[]`.                                                                                                         |
+| `pr_title`       | no (defaults `{}`) | `major`/`minor`/`patch` title-pattern lists, each default `[]`.                                                                                                         |
 | `files`          | no (defaults `{}`) | `version_patterns` default `[]`; managed outputs default `null`; `apply_changes` default `true`.                                                                        |
 | `dist`           | no (defaults `{}`) | `command` and `dir` default `null`.                                                                                                                                     |
 | `publish`        | no (defaults `{}`) | `create_tag`/`create_release` default `true`, `dry_run` default `false`, `pr_comment` default `true`, `pr_comment_marker` default `<!-- etiquetar:release-summary -->`. |
@@ -68,7 +68,7 @@ and is delegated to `@etiquetar/etiquetar-semver`.
 Validation rejects `create_release: true` with `create_tag: false`, and a
 `pr_comment_marker` that contains a newline or is only whitespace.
 
-A snippet is only a fragment: for example `pr_name` + `policies` alone fails,
+A snippet is only a fragment: for example `pr_title` + `policies` alone fails,
 because `label` and `release` are required.
 
 There are no npm/cargo/maven-specific keys. `files.version_patterns` edits any
@@ -81,18 +81,18 @@ text file; package publishing stays in each repository's own workflow.
 `policies.sources` is a priority order, not a union. Sources are tried in
 order and only the first source _with a decision hit_ decides, with no
 fallthrough afterwards (see "terminal" below). The canonical names are
-`pr_name`, `pr_labels` and `issues_labels`; legacy `pr` and `issues` are
+`pr_title`, `pr_labels` and `issues_labels`; legacy `pr` and `issues` are
 accepted as aliases for `pr_labels` and `issues_labels`. Duplicate sources
 after alias normalization are rejected at parse time (e.g. `[pr, pr_labels]`
 or `[issues, issues_labels]`).
 
-- `pr_name` matches the case-insensitive regex patterns in
-  `workflow.pr_name.major` / `minor` / `patch` (each list defaults to empty)
+- `pr_title` matches the case-insensitive regex patterns in
+  `workflow.pr_title.major` / `minor` / `patch` (each list defaults to empty)
   against the PR title. A title match yields only an impact; release formats
-  still come only from labels. The patterns are inert unless `pr_name` is
+  still come only from labels. The patterns are inert unless `pr_title` is
   listed in `policies.sources`, but they are validated either way: each must
   be 1–500 chars, a valid regexp, and free of nested quantifiers (a ReDoS
-  guard). In the decision trace, the evidence "labels" for a `pr_name`
+  guard). In the decision trace, the evidence "labels" for a `pr_title`
   decision are the matched pattern strings.
 - `pr_labels` reads the PR's labels.
 - `issues_labels` collects labels from the issues the PR _closes_ — only
@@ -108,12 +108,12 @@ and `release` are also required):
 
 ```yaml
 workflow:
-    pr_name:
+    pr_title:
         major: ['^[a-z]+(\([^)]*\))?!:']
         minor: ['^feat(\([^)]*\))?:']
         patch: ['^fix(\([^)]*\))?:']
     policies:
-        sources: [pr_name, pr_labels, issues_labels]
+        sources: [pr_title, pr_labels, issues_labels]
 ```
 
 ### Ambiguity (checked first)
@@ -123,7 +123,7 @@ case-insensitive and repeated identical labels count once. What counts is
 the number of distinct impacts plus distinct release formats in that source:
 more than one is ambiguous and fails with `VersionChangeError` (reason
 `ambiguous`) listing the conflicts. Two formats bound to the _same_ label
-value still count as two formats (and fail), as do two matching `pr_name`
+value still count as two formats (and fail), as do two matching `pr_title`
 impact categories. Ambiguity is checked before `release_at`, so conflicts
 fail regardless of the minimum impact, and an authorized skip label cannot
 bypass them.
@@ -133,7 +133,7 @@ bypass them.
 `release.release_at` is **required** and nullable: `patch`, `minor`,
 `major`, or explicit `null` (there is no default).
 
-- Impact hit (label or `pr_name` pattern): must meet the minimum. With
+- Impact hit (label or `pr_title` pattern): must meet the minimum. With
   `release_at: null`, an impact hit _never_ authorizes a release — only a
   release format label does.
 - Format hit (labels only): counts as impact `patch`, so it fails when
@@ -203,7 +203,7 @@ the apply step then fails reading it.
 - `decision_trace_file`: pretty-printed JSON (4 spaces) with exactly
   `{sources, labels, change, current, version, released}` — `released`
   reflects whether a Release will actually be created — plus a trailing
-  newline. For a `pr_name` decision, `labels` holds the matched patterns.
+  newline. For a `pr_title` decision, `labels` holds the matched patterns.
 - `release_notes_file`: the release notes text: a `## <PR title> (#<n>)`
   heading plus one `- Closes #<issue>: <title>` line per collected issue.
   It does not contain the change object.
@@ -283,14 +283,14 @@ always block on errors.
 
 ## GitHub Action
 
-`uses: etiquetar/etiquetar@v3` references a git ref (the moving major tag),
+`uses: etiquetar/etiquetar@v4` references a git ref (the moving major tag),
 not the npm package. The composite action builds itself at runtime on every
 run: `actions/setup-node@v6` provisions Node 22, then
 `npm ci && npm run build` runs in the action directory (this needs network
 access; `dist/` is not committed), and the built entrypoint runs from your
 workspace. It therefore requires a Linux runner (`bash`, `/bin/sh`, `tar`;
 `gh` and `git` are preinstalled on GitHub runners). Maintainers: the moving
-`v3` tag is _not_ moved by this repo's `publish.yml` (which only creates the
+`v4` tag is _not_ moved by this repo's `publish.yml` (which only creates the
 `v<version>` release) — point it at the latest release commit manually.
 
 You do not need to configure a git identity: the action supplies a fallback
@@ -349,8 +349,8 @@ bullets are generated from `policies.sources`, in the configured priority
 order, instead of asking for every kind of signal at once. Each configured
 source contributes the bullet for what that source actually reads:
 
-- `pr_name` — the PR title must match one of the configured
-  `workflow.pr_name` title patterns for the intended impact;
+- `pr_title` — the PR title must match one of the configured
+  `workflow.pr_title` title patterns for the intended impact;
 - `pr_labels` — the PR itself must carry the impact or release-format label;
 - `issues_labels` — an issue the PR closes (via `Closes`/`Fixes`/`Resolves
   #N` in the PR body) must carry the label.
@@ -391,7 +391,7 @@ If downstream workflows must run on the bump commit/tag, pass a PAT both as
   with:
       fetch-depth: 0
       token: ${{ secrets.PAT }}
-- uses: etiquetar/etiquetar@v3
+- uses: etiquetar/etiquetar@v4
   with:
       config: docs/etiquetar.yml
       github_token: ${{ secrets.PAT }}
