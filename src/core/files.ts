@@ -182,21 +182,29 @@ export interface ChangelogContext {
 }
 
 function renderTemplate(template: string, values: Record<string, string | undefined>): string {
-    // Indent every line of a multiline value to the placeholder's column so a
-    // commit body stays inside the Markdown list item.
-    const rendered = template.replaceAll(
-        /^([ \t]*)(.*?)\{([a-z_]+)\}/gm,
-        (match, indent: string, prefix: string, key: string) => {
-            const value = values[key];
-            if (!value || !value.includes("\n")) {
-                return match.replace(`{${key}}`, value ?? "");
-            }
-            const pad = " ".repeat(prefix.length + indent.length);
-            return `${indent}${prefix}${value.split("\n").join(`\n${pad}`)}`;
-        },
-    );
-    return rendered
-        .replaceAll(/\{([a-z_]+)\}/g, (_match, key: string) => values[key] ?? "")
+    // Replace placeholders in one pass over the template and store values in a
+    // side table, so a commit body containing `{commit_title}` is never
+    // re-expanded. Multiline values are indented to the placeholder's column.
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const match of template.matchAll(/\{([a-z_]+)\}/g)) {
+        const key = match[1];
+        const start = match.index ?? 0;
+        const lineStart = template.lastIndexOf("\n", start - 1) + 1;
+        const prefix = template.slice(lineStart, start);
+        parts.push(template.slice(cursor, start));
+        const value = values[key] ?? "";
+        if (value.includes("\n")) {
+            // Markdown parsers and formatters expect 4 spaces for a nested block.
+            parts.push(`    ${value.split("\n").join("\n    ")}`);
+        } else {
+            parts.push(value);
+        }
+        cursor = start + match[0].length;
+    }
+    parts.push(template.slice(cursor));
+    return parts
+        .join("")
         .split("\n")
         .filter((line) => line.trim().length > 0)
         .join("\n");
@@ -223,8 +231,7 @@ function prependChangelogEntry(
     const title = context.releaseUrl
         ? renderTemplate(titleTemplate, { version, release_url: context.releaseUrl })
         : `## ${version}`;
-    const entryTemplate =
-        context.entryTemplate ?? "- [{commit_title}]({commit_url})\n  {commit_msg}";
+    const entryTemplate = context.entryTemplate ?? "- [{commit_title}]({commit_url})\n{commit_msg}";
     const bodyText =
         context.entries && context.entries.length > 0
             ? context.entries
