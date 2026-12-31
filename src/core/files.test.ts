@@ -156,6 +156,28 @@ files:
         );
     });
 
+    it("does not write or report a file whose patterns cancel out", () => {
+        const path = join(dir, "package.json");
+        writeFileSync(path, '{"version": "1.0.0"}\n');
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${path}
+          mode: literal
+          pattern: "1.0.0"
+          replacement: "{version}"
+        - path: ${dir}/./package.json
+          mode: literal
+          pattern: "{version}"
+          replacement: "1.0.0"
+`);
+        expect(applyVersionPatterns(files, "1.3.0")).toEqual([]);
+        expect(readFileSync(path, "utf8")).toBe('{"version": "1.0.0"}\n');
+    });
+
     it("rejects a version pattern that aliases a managed output", () => {
         const alias = join(dir, "docs", "..", "CHANGELOG.md");
         const files = filesConfig(`

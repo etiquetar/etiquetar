@@ -73,19 +73,26 @@ export function planSummary(plan: ReleasePlan): Record<string, unknown> {
 /** Apply configured version patterns to workspace files. Returns changed paths. */
 export function applyVersionPatterns(files: WorkflowConfig["files"], version: string): string[] {
     const managed = new Set(managedOutputs(files).map((path) => resolve(path)));
-    const changed: string[] = [];
-    const changedKeys = new Set<string>();
+    // First-seen spelling per resolved path, in order of first intermediate
+    // edit; filtered against the originals at the end so a pattern chain
+    // that cancels itself out is neither written nor reported.
+    const changedPaths = new Map<string, string>();
     // Staged by resolved path so equivalent spellings (`package.json`,
     // `./package.json`, `sub/../package.json`) share one buffer: later
     // patterns chain on earlier edits instead of re-reading the file.
     const staged = new Map<string, string>();
+    const originals = new Map<string, string>();
 
     for (const pattern of files.version_patterns) {
         const key = resolve(pattern.path);
         if (managed.has(key)) {
             throw new Error(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
-        const source = staged.get(key) ?? readFileSync(key, "utf8");
+        let source = staged.get(key);
+        if (source === undefined) {
+            source = readFileSync(key, "utf8");
+            originals.set(key, source);
+        }
         const template =
             pattern.replacement ?? (pattern.mode === "literal" ? "{version}" : pattern.pattern);
         const replacement = expand(template, version);
@@ -120,17 +127,20 @@ export function applyVersionPatterns(files: WorkflowConfig["files"], version: st
         }
         if (result !== source) {
             staged.set(key, result);
-            if (!changedKeys.has(key)) {
-                changedKeys.add(key);
-                changed.push(pattern.path);
+            if (!changedPaths.has(key)) {
+                changedPaths.set(key, pattern.path);
             }
         }
     }
 
     for (const [path, content] of staged) {
-        writeFileSync(path, content, "utf8");
+        if (originals.get(path) !== content) {
+            writeFileSync(path, content, "utf8");
+        }
     }
-    return changed;
+    return [...changedPaths]
+        .filter(([key]) => staged.get(key) !== originals.get(key))
+        .map(([, path]) => path);
 }
 
 function readChangelog(path: string): string {

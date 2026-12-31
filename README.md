@@ -219,9 +219,13 @@ the apply step then fails reading it.
 managed outputs locally, and staging/committing them. When `false`, no
 files are written and no commit is created — but dist, tag and Release still
 run subject to the gates below. Files are written locally _before_ the dist
-build, so a dist failure leaves a dirty, uncommitted tree (nothing is
-committed, tagged or released). With `apply_changes: true` but no diff,
-there is no commit.
+build, after snapshotting the `version_patterns` paths and managed outputs.
+On any pre-commit error — including a `dist.command` or packing failure —
+those files are restored or deleted best-effort and the error is rethrown,
+so nothing is committed, tagged or released; side effects of `dist.command`
+outside those tracked files (e.g. other build artifacts) are not undone.
+Dry-run writes nothing. With `apply_changes: true` but no diff, there is no
+commit.
 
 ## Effects and gates
 
