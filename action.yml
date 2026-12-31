@@ -70,4 +70,4 @@ runs:
               INPUT_DRY_RUN: ${{ inputs.dry_run }}
               INPUT_PR_COMMENT: ${{ inputs.pr_comment }}
               INPUT_SKIP_RELEASE: ${{ inputs.skip_release }}
-          run: node ${{ github.action_path }}/dist/action.mjs
+          run: node "${{ github.action_path }}/dist/action.mjs"
