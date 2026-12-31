@@ -22,7 +22,7 @@ function parse(argv: string[]): { command: Command; configPath: string; pr: numb
             throw new Error(`unexpected argument '${rest[i]}'`);
         }
     }
-    if (!pr || !Number.isInteger(pr)) {
+    if (command !== "doctor" && (!pr || !Number.isInteger(pr))) {
         throw new Error("--pr <number> is required");
     }
     return { command, configPath, pr };
