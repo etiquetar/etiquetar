@@ -241,7 +241,21 @@ export function createGhAdapter(): PlatformAdapter {
                 );
             }
             await git([...identity, "commit", "-m", message, "--", ...paths]);
-            await git(["push", "origin", "HEAD"]);
+            try {
+                await git(["push", "origin", "HEAD"]);
+            } catch (error) {
+                try {
+                    await git(["reset", "--soft", "HEAD~1"]);
+                } catch {
+                    // Best-effort rollback; never mask the push error.
+                }
+                try {
+                    await git(["restore", "--staged", "--", ...paths]);
+                } catch {
+                    // Best-effort rollback; never mask the push error.
+                }
+                throw commandError("git push", error);
+            }
         },
 
         async createTag(name: string, sha: string): Promise<void> {
