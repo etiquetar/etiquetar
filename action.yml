@@ -1,6 +1,9 @@
 name: "Etiquetar"
 description: "Label-based versioning, files, tag and release automation."
 author: "etiquetar"
+branding:
+    icon: "tag"
+    color: "purple"
 
 inputs:
     config:
