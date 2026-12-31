@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -58,6 +58,48 @@ files:
         expect(readFileSync(path, "utf8")).toBe('{"version": "1.3.0", "other": "1.0.0"}\n');
     });
 
+    it("defaults literal replacement to the planned version when omitted", () => {
+        const path = join(dir, "package.json");
+        writeFileSync(path, "1.0.0\n");
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${path}
+          mode: literal
+          pattern: "1.0.0"
+`);
+        expect(applyVersionPatterns(files, "1.3.0")).toEqual([path]);
+        expect(readFileSync(path, "utf8")).toBe("1.3.0\n");
+    });
+
+    it("leaves earlier files unchanged when a later pattern fails", () => {
+        const first = join(dir, "first.txt");
+        const second = join(dir, "second.txt");
+        writeFileSync(first, "1.0.0\n");
+        writeFileSync(second, "1.0.0 1.0.0\n");
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    version_patterns:
+        - path: ${first}
+          mode: literal
+          pattern: "1.0.0"
+        - path: ${second}
+          mode: literal
+          pattern: "1.0.0"
+          replace_all: true
+          max_matches: 1
+`);
+        expect(() => applyVersionPatterns(files, "1.3.0")).toThrow(/matched 2 times/);
+        expect(readFileSync(first, "utf8")).toBe("1.0.0\n");
+        expect(readFileSync(second, "utf8")).toBe("1.0.0 1.0.0\n");
+    });
+
     it("dedupes the g flag and escapes version metacharacters in regexp expansion", () => {
         const path = join(dir, "package.json");
         writeFileSync(path, "version: 1.0.0+build\n");
@@ -101,6 +143,25 @@ files: {}
         expect(writeOutputs(files, plan)).toEqual([trace, changelog]);
         expect(readFileSync(changelog, "utf8")).toBe(first);
         expect(JSON.parse(readFileSync(trace, "utf8"))).toEqual(planSummary(plan));
+    });
+
+    it("reports non-ENOENT changelog read errors with path context", () => {
+        const changelog = join(dir, "changelog-dir");
+        mkdirSync(changelog);
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        expect(() => writeOutputs(files, plan)).toThrow(
+            `failed to read changelog '${changelog}'`,
+        );
     });
 });
 
