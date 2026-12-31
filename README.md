@@ -141,6 +141,12 @@ bypass them.
   release format label does.
 - Format hit (labels only): counts as impact `patch`, so it fails when
   `release_at` is `minor` or `major`, and succeeds with `patch` or `null`.
+- No decision hit at all, with `release_at: patch`: the merge releases a
+  patch by default (`sources: ["release_at"]`, no labels). No label is needed.
+  With `minor`, `major` or `null` it fails with `missing`.
+- An authorized `skip-version` label on the PR skips the release when no
+  decision hit exists. Without authorization it never skips, and the rules above
+  apply.
 
 A below-minimum hit is terminal (`VersionChangeError`, reason
 `below-minimum`): the run fails naming the source, hit and minimum, with no

@@ -183,15 +183,26 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(adapter.commitFiles).not.toHaveBeenCalled();
     });
 
-    it("tolerates missing labels in dry-run but fails otherwise", async () => {
+    it("tolerates missing labels in dry-run but fails otherwise when release_at is above patch", async () => {
+        const minorConfig = {
+            ...config,
+            workflow: { ...config.workflow, release: { release_at: "minor" as const, labels: {} } },
+        };
         const adapter = mockAdapter(["chore"]);
         const deps = mockDeps();
-        const dry = await applyRelease(config, adapter, 42, { dry_run: true }, deps);
+        const dry = await applyRelease(minorConfig, adapter, 42, { dry_run: true }, deps);
         expect(dry.skipped).toBe(true);
         expect(dry.reason).toContain("no impact or release label found");
-        await expect(applyRelease(config, adapter, 42, {}, deps)).rejects.toThrow(
+        await expect(applyRelease(minorConfig, adapter, 42, {}, deps)).rejects.toThrow(
             VersionChangeError,
         );
+    });
+
+    it("releases a patch without labels when release_at is patch", async () => {
+        const adapter = mockAdapter(["chore"]);
+        const result = await applyRelease(config, adapter, 42, { dry_run: true }, mockDeps());
+        expect(result.plan?.version).toBe("1.2.4");
+        expect(result.plan?.sources).toEqual(["release_at"]);
     });
 
     it("skips on an owner-authorized skip-version label", async () => {

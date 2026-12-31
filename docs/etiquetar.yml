@@ -95,6 +95,8 @@ workflow:
         # Ambiguity is checked before release_at, so conflicting labels fail
         # even when their impact would be below the minimum, and a hit below
         # the minimum is terminal (see policies.sources: no fallthrough).
+        # With `patch`, a merge with no decision label releases a patch by
+        # default; `skip-version` (authorized) is the only way to skip it.
         release_at: patch
         # Prerelease labels keyed by format names from `version.formats` below.
         labels:

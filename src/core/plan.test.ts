@@ -117,15 +117,28 @@ describe("decideChange", () => {
         expect(new VersionChangeError("no decision").reason).toBe("missing");
     });
 
-    it("fails without a label and without an authorized bypass", () => {
-        expect(() => decideChange(config, { pr: pr(["chore"]), issues: [] }, false)).toThrow(
+    it("releases a patch without a label when release_at is patch", () => {
+        const patchByDefault = {
+            kind: "change",
+            change: { bump: "patch" },
+            sources: ["release_at"],
+            labels: [],
+        };
+        expect(decideChange(config, { pr: pr(["chore"]), issues: [] }, false)).toEqual(
+            patchByDefault,
+        );
+        expect(decideChange(config, { pr: pr([DEFAULT_SKIP_LABEL]), issues: [] }, false)).toEqual(
+            patchByDefault,
+        );
+    });
+
+    it("fails without a label when release_at is above patch and no bypass is authorized", () => {
+        const minor = prTitleConfig("pr_labels", "minor");
+        expect(() => decideChange(minor, { pr: pr(["chore"]), issues: [] }, false)).toThrow(
             VersionChangeError,
         );
-        expect(() =>
-            decideChange(config, { pr: pr([DEFAULT_SKIP_LABEL]), issues: [] }, false),
-        ).toThrow(VersionChangeError);
         expect(
-            catchVersionError(() => decideChange(config, { pr: pr(["chore"]), issues: [] }, false))
+            catchVersionError(() => decideChange(minor, { pr: pr(["chore"]), issues: [] }, false))
                 .reason,
         ).toBe("missing");
     });
@@ -148,9 +161,12 @@ version: {}
         expect(decideChange(custom, { pr: pr(["no-bump"]), issues: [] }, true)).toEqual({
             kind: "skip",
         });
-        expect(() =>
-            decideChange(custom, { pr: pr([DEFAULT_SKIP_LABEL]), issues: [] }, true),
-        ).toThrow(VersionChangeError);
+        expect(decideChange(custom, { pr: pr([DEFAULT_SKIP_LABEL]), issues: [] }, true)).toEqual({
+            kind: "change",
+            change: { bump: "patch" },
+            sources: ["release_at"],
+            labels: [],
+        });
     });
 
     it("rejects an impact label combined with a format label in the same source", () => {
@@ -736,7 +752,7 @@ workflow:
         major: []
         minor: ["needle"]
         patch: []
-    release: { release_at: patch, labels: {} }
+    release: { release_at: minor, labels: {} }
     policies: { sources: [pr_title], tag_prefix: v }
     files: { version_patterns: [] }
     dist: { command: null, dir: null }
@@ -787,7 +803,7 @@ version: { format: "{major}.{minor}.{patch}" }
     });
 
     it("does not derive release formats from the PR title", () => {
-        const named = prTitleConfig("pr_title");
+        const named = prTitleConfig("pr_title", "minor");
         expect(
             decideChange(named, { pr: pr([], "feat: release:rc polish"), issues: [] }, false),
         ).toMatchObject({ change: { bump: "minor" }, sources: ["pr_title"] });
