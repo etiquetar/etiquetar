@@ -36,20 +36,23 @@ export type Decision =
     { kind: "change"; change: Change; sources: string[]; labels: string[] } | { kind: "skip" };
 
 function normalize(labels: string[]): string[] {
-    return labels.map((label) => label.toLowerCase());
+    return [...new Set(labels.map((label) => label.toLowerCase()))];
 }
 
 function sourceLabels(source: "pr" | "issues", signals: Signals): string[] {
     return source === "pr"
         ? normalize(signals.pr.labels)
-        : signals.issues.flatMap((issue) => normalize(issue.labels));
+        : normalize(signals.issues.flatMap((issue) => issue.labels));
 }
 
 /**
  * Decide a single change from the first source (in policy order) that has at
- * least one impact or release label. Priority within a source:
- * major > minor > patch, then release format labels. Both require the
- * `release_at` minimum impact (no impact label counts as `patch`).
+ * least one impact or release label. A source with more than one impact label,
+ * more than one release format label, or both an impact and a format label is
+ * ambiguous and throws VersionChangeError (before `release_at` gating, without
+ * fallthrough, and regardless of an authorized skip label) listing the source
+ * and all conflicting labels. Otherwise the single impact or format label must
+ * meet the `release_at` minimum impact (no impact label counts as `patch`).
  *
  * With no decision and an authorized skip label, returns `skip`. Otherwise
  * throws VersionChangeError so the owner/maintainer must decide explicitly.
@@ -71,12 +74,19 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
         if (labels.length === 0) {
             continue;
         }
-        let highest: Impact | undefined;
-        for (const impact of IMPACT_ORDER) {
-            if (labels.includes(impactLabels[impact])) {
-                highest = impact;
-            }
+        const impacts = IMPACT_ORDER.filter((impact) => labels.includes(impactLabels[impact]));
+        const formats = Object.keys(releaseLabels).filter((format) =>
+            labels.includes(releaseLabels[format]),
+        );
+        const impactHits = impacts.map((impact) => impactLabels[impact]);
+        const formatHits = [...new Set(formats.map((format) => releaseLabels[format]))];
+        if (impactHits.length + formatHits.length > 1) {
+            const conflicts = [...new Set([...impactHits, ...formatHits])];
+            throw new VersionChangeError(
+                `ambiguous version labels in source '${source}': ${conflicts.join(", ")}`,
+            );
         }
+        const highest = impacts[0];
         const impactRank = IMPACT_ORDER.indexOf(highest ?? "patch");
         if (impactRank < minimum) {
             continue;
@@ -84,11 +94,8 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
         if (highest) {
             return { kind: "change", change: { bump: highest }, sources: [source], labels };
         }
-        const format = Object.keys(releaseLabels).find((name) =>
-            labels.includes(releaseLabels[name]),
-        );
-        if (format) {
-            return { kind: "change", change: { format }, sources: [source], labels };
+        if (formats[0]) {
+            return { kind: "change", change: { format: formats[0] }, sources: [source], labels };
         }
     }
 
