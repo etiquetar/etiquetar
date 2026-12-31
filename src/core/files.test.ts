@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseConfigDocument } from "../config.js";
 import { doctor } from "./doctor.js";
-import { applyVersionPatterns, planSummary, writeOutputs } from "./files.js";
+import {
+    applyVersionPatterns,
+    planSummary,
+    validateVersionPatterns,
+    writeOutputs,
+} from "./files.js";
 import type { ReleasePlan } from "./plan.js";
 
 const plan: ReleasePlan = {
@@ -119,6 +124,55 @@ files:
 `);
         expect(applyVersionPatterns(files, "2.0.0+rc.1")).toEqual([path]);
         expect(readFileSync(path, "utf8")).toBe("version: 2.0.0+rc.1\n");
+    });
+
+    it("rejects a version pattern that aliases a managed output", () => {
+        const alias = join(dir, "docs", "..", "CHANGELOG.md");
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    changelog_file: ${join(dir, "CHANGELOG.md")}
+    version_patterns:
+        - path: ${alias}
+          mode: literal
+          pattern: "1.0.0"
+`);
+        expect(() => applyVersionPatterns(files, "1.3.0")).toThrow(
+            `version_patterns path '${alias}' overlaps a managed output`,
+        );
+    });
+});
+
+describe("validateVersionPatterns", () => {
+    it("detects relative aliases of a managed output", () => {
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    changelog_file: ./CHANGELOG.md
+    version_patterns:
+        - path: docs/../CHANGELOG.md
+          mode: literal
+          pattern: "1.0.0"
+`);
+        expect(validateVersionPatterns(files)).toContain(
+            "version_patterns path 'docs/../CHANGELOG.md' overlaps a managed output",
+        );
+    });
+
+    it("reports duplicate managed outputs after resolution", () => {
+        const files = filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files:
+    decision_trace_file: ./trace.json
+    changelog_file: docs/../trace.json
+`);
+        expect(validateVersionPatterns(files)).toEqual(["managed outputs must be distinct"]);
     });
 });
 

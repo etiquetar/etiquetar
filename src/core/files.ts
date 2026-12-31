@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { WorkflowConfig } from "../config.js";
 import type { ReleasePlan } from "./plan.js";
 
@@ -25,10 +25,13 @@ export function managedOutputs(files: WorkflowConfig["files"]): string[] {
 
 /** Return errors for version_patterns that overlap managed outputs or have invalid flags. */
 export function validateVersionPatterns(files: WorkflowConfig["files"]): string[] {
-    const managed = managedOutputs(files);
+    const resolvedManaged = managedOutputs(files).map((path) => resolve(path));
     const errors: string[] = [];
+    if (new Set(resolvedManaged).size !== resolvedManaged.length) {
+        errors.push("managed outputs must be distinct");
+    }
     for (const pattern of files.version_patterns) {
-        if (managed.includes(pattern.path)) {
+        if (resolvedManaged.includes(resolve(pattern.path))) {
             errors.push(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
         if (pattern.mode === "regexp") {
@@ -65,12 +68,12 @@ export function planSummary(plan: ReleasePlan): Record<string, unknown> {
 
 /** Apply configured version patterns to workspace files. Returns changed paths. */
 export function applyVersionPatterns(files: WorkflowConfig["files"], version: string): string[] {
-    const managed = managedOutputs(files);
+    const managed = new Set(managedOutputs(files).map((path) => resolve(path)));
     const changed: string[] = [];
     const staged = new Map<string, string>();
 
     for (const pattern of files.version_patterns) {
-        if (managed.includes(pattern.path)) {
+        if (managed.has(resolve(pattern.path))) {
             throw new Error(`version_patterns path '${pattern.path}' overlaps a managed output`);
         }
         const source = staged.get(pattern.path) ?? readFileSync(pattern.path, "utf8");
