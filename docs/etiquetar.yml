@@ -11,8 +11,10 @@
 
 workflow:
     # 1. Version decision ---------------------------------------------------
-    # Impact labels, case-insensitive. Repeated impact counts once; highest
-    # priority wins (major > minor > patch).
+    # Impact labels, case-insensitive. Exactly one decision label (one impact
+    # label or one release format label) is allowed; repeated identical labels
+    # count once. Multiple distinct decision labels are ambiguous and fail with
+    # VersionChangeError listing the conflicting labels.
     label:
         major: breaking
         minor: feature
@@ -21,6 +23,8 @@ workflow:
     release:
         # Minimum impact that authorizes a release: patch, minor, major or null.
         # With patch, any bump releases; with null, only a label in `labels` does.
+        # Ambiguity is checked before release_at, so conflicting labels fail even
+        # when their impact would be below the minimum.
         release_at: patch
         # Prerelease labels keyed by format names from `version.formats` below.
         labels:
@@ -29,18 +33,20 @@ workflow:
             # beta: release:beta
 
     policies:
-        # Priority order, NOT a union. For each source in order, collect impact
-        # and release labels; if that source has at least one, decide from it
-        # and stop. If none has a label, VersionChangeError fails the run
-        # (no files written, no tag, no release).
+        # Priority order, NOT a union. Take the first source with any impact or
+        # release label; that source must be unambiguous (exactly one decision
+        # label), with no fallthrough to later sources. If none has a label,
+        # VersionChangeError fails the run (no files written, no tag, no release).
         sources:
             - pr
         # Prefix stripped from git tags when discovering the current version.
         tag_prefix: v
         # Label an owner or maintainer may apply to explicitly bypass versioning
         # and release when no impact/release label is present. Default:
-        # skip-version. Without an authorized bypass, the run fails with
-        # VersionChangeError so no tag or release is created by accident.
+        # skip-version. An authorized bypass does not resolve label conflicts:
+        # ambiguous labels still fail with VersionChangeError. Without an
+        # authorized bypass, the run also fails with VersionChangeError so no
+        # tag or release is created by accident.
         skip_version_label: skip-version
 
     # 2. Files committed to the repository ----------------------------------
