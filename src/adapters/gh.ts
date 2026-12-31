@@ -4,10 +4,7 @@ import { basename, join } from "node:path";
 import type { Issue, PlatformAdapter, PullRequest, Tag } from "../core/types.js";
 
 function gh(args: string[], input?: string): string {
-    return execFileSync("gh", args, {
-        encoding: "utf8",
-        ...(input === undefined ? {} : { input }),
-    }).trim();
+    return execFileSync("gh", args, { encoding: "utf8", input }).trim();
 }
 
 function git(args: string[]): string {
@@ -83,8 +80,11 @@ export function createGhAdapter(): PlatformAdapter {
                     "repos/{owner}/{repo}/issues/{number}/timeline",
                     "-f",
                     `number=${number}`,
+                    "--arg",
+                    "label",
+                    label,
                     "--jq",
-                    `[.[] | select(.event=="labeled" and .label.name=="${label}") | .actor.login] | last // ""`,
+                    `[.[] | select(.event=="labeled" and .label.name==$label) | .actor.login] | last // ""`,
                 ]);
             } catch {
                 return false;
@@ -191,7 +191,7 @@ export function runDistCommands(command: string | string[] | null): void {
     if (!command) {
         return;
     }
-    const commands = Array.isArray(command) ? command : [command];
+    const commands = [command].flat();
     for (const line of commands) {
         execFileSync(line, { stdio: "inherit", shell: "/bin/sh" });
     }

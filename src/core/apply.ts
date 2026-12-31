@@ -57,7 +57,7 @@ export async function applyRelease(
 
     const prefix = config.workflow.policies.tag_prefix;
     const latest = await adapter.getLatestTag(prefix);
-    const current = latest ? latest.name.slice(prefix.length) : "0.0.0";
+    const current = latest?.name.slice(prefix.length) ?? "0.0.0";
     const skipLabel = config.workflow.policies.skip_version_label ?? DEFAULT_SKIP_LABEL;
     const skipAuthorized = (await adapter.isSkipAuthorized?.(prNumber, skipLabel)) ?? false;
     const { files, dist, publish } = config.workflow;
