@@ -34,7 +34,7 @@ const loadConfig = vi.fn(
                 release_notes_file: null,
                 changelog_file: null,
                 changelog_title_template: "## [{version}]({release_url})",
-                changelog_entry_template: "- [{commit_title}]({commit_url})",
+                changelog_entry_template: "- [{commit_title}]({commit_url})\n  {commit_msg}",
                 apply_changes: true,
             },
             dist: { command: null, dir: null },

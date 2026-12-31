@@ -182,11 +182,21 @@ export interface ChangelogContext {
 }
 
 function renderTemplate(template: string, values: Record<string, string | undefined>): string {
+    // Indent every line of a multiline value to the column of its placeholder,
+    // so a commit body stays inside the list item in Markdown.
     const rendered = template.replaceAll(
-        /\{([a-z_]+)\}/g,
-        (_match, key: string) => values[key] ?? "",
+        /^([ \t]*)(.*?)\{([a-z_]+)\}/gm,
+        (match, indent: string, prefix: string, key: string) => {
+            const value = values[key];
+            if (!value || !value.includes("\n")) {
+                return match.replace(`{${key}}`, value ?? "");
+            }
+            const pad = " ".repeat(prefix.length + indent.length);
+            return `${indent}${prefix}${value.split("\n").join(`\n${pad}`)}`;
+        },
     );
     return rendered
+        .replaceAll(/\{([a-z_]+)\}/g, (_match, key: string) => values[key] ?? "")
         .split("\n")
         .filter((line) => line.trim().length > 0)
         .join("\n");
@@ -213,7 +223,8 @@ function prependChangelogEntry(
     const title = context.releaseUrl
         ? renderTemplate(titleTemplate, { version, release_url: context.releaseUrl })
         : `## ${version}`;
-    const entryTemplate = context.entryTemplate ?? "- [{commit_title}]({commit_url})";
+    const entryTemplate =
+        context.entryTemplate ?? "- [{commit_title}]({commit_url})\n  {commit_msg}";
     const bodyText =
         context.entries && context.entries.length > 0
             ? context.entries

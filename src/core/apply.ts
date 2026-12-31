@@ -120,7 +120,7 @@ async function changelogContext(
         entries.push({
             commitTitle: pr.title,
             commitUrl: slug ? `https://github.com/${slug}/pull/${pr.number}` : undefined,
-            commitMsg: pr.body?.trim() || undefined,
+            commitMsg: undefined,
             prNumber: pr.number,
         });
     }

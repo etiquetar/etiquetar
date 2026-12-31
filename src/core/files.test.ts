@@ -448,6 +448,36 @@ files: {}
         );
     });
 
+    it("indents a multiline commit body inside the list item", () => {
+        const changelog = join(dir, "CHANGELOG.md");
+        writeFileSync(changelog, "# Changelog\n", "utf8");
+        const files = {
+            ...filesConfig(`
+label: { major: breaking, minor: feature, patch: fix }
+release: { release_at: null }
+policies: { sources: [pr] }
+files: {}
+`),
+            changelog_file: changelog,
+            decision_trace_file: null,
+            release_notes_file: null,
+        };
+        writeOutputs(files, plan, {
+            entries: [
+                {
+                    commitTitle: "feat: add check (#42)",
+                    commitUrl: "https://x/commit/aaa",
+                    commitMsg: "First line\nSecond line",
+                },
+            ],
+        });
+        expect(readFileSync(changelog, "utf8")).toBe(
+            "# Changelog\n\n## 1.3.0\n\n" +
+                "- [feat: add check (#42)](https://x/commit/aaa)\n" +
+                "  First line\n  Second line\n",
+        );
+    });
+
     it("drops template lines whose placeholders have no value", () => {
         const changelog = join(dir, "CHANGELOG.md");
         writeFileSync(changelog, "# Changelog\n", "utf8");
