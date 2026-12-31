@@ -705,12 +705,38 @@ describe("createGhAdapter", () => {
             expect(gitCalls()).toEqual([["add", "--", "src/a.ts"]]);
         });
 
-        it("does not roll back when commit fails", async () => {
+        it("unstages paths and rethrows the original error when commit fails", async () => {
             gitRespond((args) => {
                 if (args[0] === "diff") return "src/a.ts";
                 if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
                 if (args[0] === "config" && args[2] === "user.name") return "Bot";
                 if (args.includes("commit")) throw new Error("commit failed");
+                return "";
+            });
+
+            await expect(
+                createGhAdapter().commitFiles(["src/a.ts", "src/b.ts"], "chore: update"),
+            ).rejects.toThrow(/commit failed/);
+
+            expect(gitCalls()).toEqual([
+                ["add", "--", "src/a.ts", "src/b.ts"],
+                ["diff", "--cached", "--name-only", "--", "src/a.ts", "src/b.ts"],
+                ["config", "--get", "user.email"],
+                ["config", "--get", "user.name"],
+                ["commit", "-m", "chore: update", "--", "src/a.ts", "src/b.ts"],
+                ["reset", "-q", "--", "src/a.ts", "src/b.ts"],
+            ]);
+            expect(gitCalls().some((args) => args[0] === "restore")).toBe(false);
+            expect(gitCalls().some((args) => args[0] === "push")).toBe(false);
+        });
+
+        it("still rethrows the commit error when unstaging fails", async () => {
+            gitRespond((args) => {
+                if (args[0] === "diff") return "src/a.ts";
+                if (args[0] === "config" && args[2] === "user.email") return "bot@example.com";
+                if (args[0] === "config" && args[2] === "user.name") return "Bot";
+                if (args.includes("commit")) throw new Error("commit failed");
+                if (args[0] === "reset") throw new Error("reset failed");
                 return "";
             });
 
@@ -724,9 +750,8 @@ describe("createGhAdapter", () => {
                 ["config", "--get", "user.email"],
                 ["config", "--get", "user.name"],
                 ["commit", "-m", "chore: update", "--", "src/a.ts"],
+                ["reset", "-q", "--", "src/a.ts"],
             ]);
-            expect(gitCalls().some((args) => args[0] === "reset")).toBe(false);
-            expect(gitCalls().some((args) => args[0] === "restore")).toBe(false);
         });
     });
 

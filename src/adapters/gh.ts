@@ -238,7 +238,16 @@ export function createGhAdapter(): PlatformAdapter {
                     "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                 );
             }
-            await git([...identity, "commit", "-m", message, "--", ...paths]);
+            try {
+                await git([...identity, "commit", "-m", message, "--", ...paths]);
+            } catch (error) {
+                try {
+                    await git(["reset", "-q", "--", ...paths]);
+                } catch {
+                    // Best-effort unstage; never mask the commit error.
+                }
+                throw error;
+            }
             try {
                 await git(["push", "origin", "HEAD"]);
             } catch (error) {
