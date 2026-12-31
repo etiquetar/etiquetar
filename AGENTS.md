@@ -86,9 +86,11 @@
   collisions (impact/impact, impact/release, release/release, skip vs
   reserved), `tag_prefix` hazards and `create_release` without `create_tag`;
   warnings (missing pattern path, `dist.dir` without a command or already
-  existing) never fail. Diagnostics are always computed and printed; the
-  action blocks only when its `doctor` input is `"true"`, while CLI
-  `plan`/`apply` always block on errors.
+  existing) never fail. Diagnostics are always computed and printed. The
+  release path (`applyRelease`) blocks on any error regardless of the action's
+  `doctor` input; only the PR check path (`checkPr`) blocks conditionally on
+  `doctor: "true"`. CLI `plan`/`apply` follow the release rule and always
+  block on errors.
 - Two different `dist` values: this repository's tsdown build output `dist/`
   (the composite action builds it at runtime in `github.action_path`; never
   committed) and a consumer's `workflow.dist` (build command plus directory
@@ -111,6 +113,18 @@
   workflows must also be given to checkout as its `token:`.
 - Authorization checks (such as `skip-version`) must verify collaborator
   permission (`admin`/`maintain`) via `gh api`, not just the presence of a label.
+- The action resolves the merged PR for a `push`/`workflow_dispatch` `HEAD`
+  exactly, via `gh api repos/{owner}/{repo}/commits/{sha}/pulls` (first entry
+  with `merged_at != null`), never by reverse search. No hit (direct push or
+  lookup failure) warns (`no merged pull request found for this commit;
+  skipping`), skips and exits `0`.
+- Already-released skip: `applyRelease` skips when the latest tag points at
+  `HEAD` **or** the PR's `mergeSha` is an ancestor of the latest tag's commit
+  (optional adapter `isAncestor`, `git merge-base --is-ancestor` on `gh`).
+- Security: consumer `workflow.dist.command` runs via `/bin/sh -c` from repo
+  config. Never run the release path with `pull_request_target` + checkout of
+  PR code — that executes untrusted PR code with secrets. Safe patterns are
+  `push` to the release branch or same-repo `pull_request` on trusted commits.
 
 ## Language
 
@@ -131,6 +145,10 @@
   branch still exists on origin.
 - `publish.yml` is copied from `etiquetar-semver` and publishes via npm trusted
   publishing (OIDC) plus GitHub Release. Never store tokens in the repository.
+  Its `test` job (`check`/`typecheck`/`test`/`build`) gates the `publish` job
+  and hands `dist/` over as an artifact, so the OIDC job runs no dependency
+  scripts. The GitHub Release step runs even when the npm version already
+  exists, so a missing release can be recovered on re-run.
 - The action (`action.yml`) is not invoked by this repository's own workflows
   until it has been tested end-to-end against a consumer repository.
 

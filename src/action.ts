@@ -69,18 +69,10 @@ function findMergedPrBySha(): number {
             execFileSync(
                 "gh",
                 [
-                    "pr",
-                    "list",
-                    "--state",
-                    "merged",
-                    "--search",
-                    sha,
-                    "--limit",
-                    "1",
-                    "--json",
-                    "number",
+                    "api",
+                    `repos/{owner}/{repo}/commits/${sha}/pulls`,
                     "--jq",
-                    ".[0].number // 0",
+                    "[.[] | select(.merged_at != null)][0].number // 0",
                 ],
                 { encoding: "utf8" },
             ).trim(),
@@ -149,11 +141,11 @@ async function main(): Promise<void> {
 
     const prNumber = resolvePrNumber(event, input("PR"), name);
     if (prNumber === 0) {
-        throw new Error(
-            releaseEvent
-                ? "no merged pull request found for this event; set INPUT_PR or GH_TOKEN"
-                : "no pull request found for this event; set INPUT_PR or GH_TOKEN",
-        );
+        if (releaseEvent) {
+            process.stdout.write("no merged pull request found for this commit; skipping\n");
+            return;
+        }
+        throw new Error("no pull request found for this event; set INPUT_PR or GH_TOKEN");
     }
 
     const doctorFlag = boolInput("DOCTOR");

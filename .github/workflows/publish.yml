@@ -1,8 +1,10 @@
 name: Publish
 
 # Runs when a commit lands on the default branch (or manually on main).
-# Only the build needed for packaging, the npm publish and the GitHub release
-# happen here; all quality checks live in quality.yml.
+# A `test` job gates publishing: it runs the checks and builds `dist/`, which
+# is handed to the `publish` job as an artifact. If the npm publish fails the
+# job stops; if the version is already on npm the GitHub release step still
+# runs, so a missing release can be recovered on a re-run.
 # Triggered by `push` rather than `pull_request: closed` so the commit is
 # guaranteed to exist on main, including when a PR is merged with admin bypass.
 
@@ -18,7 +20,43 @@ concurrency:
 permissions: {}
 
 jobs:
+    test:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v6
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+                  registry-url: https://registry.npmjs.org
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Check
+              run: npm run check
+
+            - name: Typecheck
+              run: npm run typecheck
+
+            - name: Test
+              run: npm test
+
+            - name: Build
+              run: npm run build
+
+            - name: Upload dist artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: dist
+                  path: dist
+
     publish:
+        needs: test
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         runs-on: ubuntu-latest
         permissions:
@@ -34,11 +72,11 @@ jobs:
                   node-version: 22
                   registry-url: https://registry.npmjs.org
 
-            - name: Install dependencies
-              run: npm ci
-
-            - name: Build package
-              run: npm run build
+            - name: Download dist artifact
+              uses: actions/download-artifact@v4
+              with:
+                  name: dist
+                  path: dist
 
             - name: Determine dist-tag
               id: dist-tag
@@ -69,7 +107,7 @@ jobs:
                   name="$(node -p "require('./package.json').name")"
                   version="$(node -p "require('./package.json').version")"
                   if npm view "$name@$version" version >/tmp/npm-view.out 2>/tmp/npm-view.err; then
-                    echo "Version $version of $name is already published; skipping publish and release."
+                    echo "Version $version of $name is already published; skipping npm publish."
                     echo "publish=false" >> "$GITHUB_OUTPUT"
                     exit 0
                   fi
@@ -93,7 +131,6 @@ jobs:
               run: npx --yes npm@11 publish --provenance --access public --ignore-scripts --tag "$DIST_TAG"
 
             - name: Create GitHub release
-              if: steps.npm-version.outputs.publish == 'true'
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |

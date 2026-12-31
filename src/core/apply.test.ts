@@ -7,7 +7,7 @@ import { type Config, parseConfigDocument } from "../config.js";
 import { type ApplyDeps, applyRelease, checkPr } from "./apply.js";
 import { applyVersionPatterns, writeOutputs } from "./files.js";
 import { VersionChangeError } from "./plan.js";
-import type { PlatformAdapter } from "./types.js";
+import type { PlatformAdapter, PullRequest } from "./types.js";
 
 const config: Config = parseConfigDocument(`
 workflow:
@@ -36,14 +36,17 @@ version:
 
 function mockAdapter(labels: string[] = ["feature"], skipAuthorized = false) {
     return {
-        getPullRequest: vi.fn(async () => ({
-            number: 42,
-            title: "Add feature",
-            labels,
-            body: "",
-            merged: true,
-            closesIssues: [] as number[],
-        })),
+        getPullRequest: vi.fn(
+            async (): Promise<PullRequest> => ({
+                number: 42,
+                title: "Add feature",
+                labels,
+                body: "",
+                merged: true,
+                closesIssues: [] as number[],
+                mergeSha: undefined,
+            }),
+        ),
         getIssue: vi.fn(async (number: number) => ({
             number,
             title: "Issue",
@@ -52,6 +55,7 @@ function mockAdapter(labels: string[] = ["feature"], skipAuthorized = false) {
         getLatestTag: vi.fn(async () => ({ name: "v1.2.3", sha: "abc" })),
         getHeadSha: vi.fn(async () => "def"),
         isSkipAuthorized: vi.fn(async () => skipAuthorized),
+        isAncestor: vi.fn(async (_ancestor: string, _descendant: string) => false),
         commitFiles: vi.fn(async () => {}),
         createTag: vi.fn(async () => {}),
         createRelease: vi.fn(async () => {}),
@@ -215,6 +219,74 @@ describe("applyRelease with mocked adapter and deps", () => {
         expect(deps.runDistCommands).not.toHaveBeenCalled();
         expect(deps.packDist).not.toHaveBeenCalled();
         expect(adapter.commitFiles).not.toHaveBeenCalled();
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(adapter.createRelease).not.toHaveBeenCalled();
+    });
+
+    it("skips when the PR merge commit is already an ancestor of the latest tag", async () => {
+        const adapter = mockAdapter();
+        adapter.getPullRequest.mockResolvedValueOnce({
+            number: 42,
+            title: "Add feature",
+            labels: ["feature"],
+            body: "",
+            merged: true,
+            closesIssues: [],
+            mergeSha: "merge-sha",
+        });
+        adapter.isAncestor.mockResolvedValueOnce(true);
+        const deps = mockDeps();
+        const result = await applyRelease(config, adapter, 42, {}, deps);
+        expect(adapter.isAncestor).toHaveBeenCalledWith("merge-sha", "abc");
+        expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("already-released");
+        expect(result.plan).toBeUndefined();
+        expect(adapter.isSkipAuthorized).not.toHaveBeenCalled();
+        expect(deps.applyVersionPatterns).not.toHaveBeenCalled();
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
+        expect(adapter.commitFiles).not.toHaveBeenCalled();
+        expect(adapter.createTag).not.toHaveBeenCalled();
+        expect(adapter.createRelease).not.toHaveBeenCalled();
+    });
+
+    it("proceeds when the PR merge commit is not an ancestor of the latest tag", async () => {
+        const adapter = mockAdapter();
+        adapter.getPullRequest.mockResolvedValueOnce({
+            number: 42,
+            title: "Add feature",
+            labels: ["feature"],
+            body: "",
+            merged: true,
+            closesIssues: [],
+            mergeSha: "merge-sha",
+        });
+        adapter.isAncestor.mockResolvedValueOnce(false);
+        const deps = mockDeps();
+        const result = await applyRelease(config, adapter, 42, {}, deps);
+        expect(adapter.isAncestor).toHaveBeenCalledWith("merge-sha", "abc");
+        expect(result.skipped).toBe(false);
+        expect(result.plan?.version).toBe("1.3.0");
+        expect(adapter.createTag).toHaveBeenCalledWith("v1.3.0", "def");
+        expect(adapter.createRelease).toHaveBeenCalled();
+    });
+
+    it("blocks on doctor errors even when overrides.doctor is false", async () => {
+        const invalid: Config = {
+            ...config,
+            workflow: {
+                ...config.workflow,
+                label: { ...config.workflow.label, major: config.workflow.label.minor },
+            },
+        };
+        const adapter = mockAdapter();
+        const deps = mockDeps();
+        const result = await applyRelease(invalid, adapter, 42, { doctor: false }, deps);
+        expect(result.skipped).toBe(true);
+        expect(result.skipReason).toBe("doctor");
+        expect(result.diagnostics.some((d) => d.level === "error")).toBe(true);
+        expect(adapter.getPullRequest).not.toHaveBeenCalled();
+        expect(deps.applyVersionPatterns).not.toHaveBeenCalled();
+        expect(deps.writeOutputs).not.toHaveBeenCalled();
         expect(adapter.createTag).not.toHaveBeenCalled();
         expect(adapter.createRelease).not.toHaveBeenCalled();
     });

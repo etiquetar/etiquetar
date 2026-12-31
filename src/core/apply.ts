@@ -123,10 +123,7 @@ export async function applyRelease(
     const { files, dist, publish, policies } = config.workflow;
     const diagnostics = doctor(config);
     const releaseInvariantBroken = publish.create_release && !publish.create_tag;
-    if (
-        releaseInvariantBroken ||
-        (overrides.doctor && diagnostics.some((d) => d.level === "error"))
-    ) {
+    if (releaseInvariantBroken || diagnostics.some((d) => d.level === "error")) {
         return { diagnostics, skipped: true, skipReason: "doctor" };
     }
 
@@ -143,7 +140,12 @@ export async function applyRelease(
     const latest = await adapter.getLatestTag(prefix);
     // Reused for the tag below unless a bump commit moves HEAD.
     let headSha = latest ? await adapter.getHeadSha() : undefined;
-    if (latest && latest.sha === headSha) {
+    if (
+        latest &&
+        (latest.sha === headSha ||
+            (pr.mergeSha !== undefined &&
+                (await adapter.isAncestor?.(pr.mergeSha, latest.sha)) === true))
+    ) {
         return { diagnostics, skipped: true, skipReason: "already-released" };
     }
     const current = currentVersion(latest?.name, prefix);

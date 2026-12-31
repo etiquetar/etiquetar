@@ -589,6 +589,91 @@ describe("createGhAdapter", () => {
         });
     });
 
+    describe("getPullRequest", () => {
+        it("populates mergeSha from mergeCommit.oid and requests mergeCommit", async () => {
+            ghRespond(() =>
+                JSON.stringify({
+                    number: 42,
+                    title: "feat: add thing",
+                    labels: [{ name: "minor" }],
+                    body: "Closes #7",
+                    state: "MERGED",
+                    mergeCommit: { oid: "abc123merge" },
+                }),
+            );
+
+            const pr = await createGhAdapter().getPullRequest(42);
+
+            expect(pr).toEqual({
+                number: 42,
+                title: "feat: add thing",
+                labels: ["minor"],
+                body: "Closes #7",
+                merged: true,
+                mergeSha: "abc123merge",
+                closesIssues: [7],
+            });
+            expect(ghCalls()).toEqual([
+                ["pr", "view", "42", "--json", "number,title,labels,body,state,mergeCommit"],
+            ]);
+        });
+
+        it("leaves mergeSha undefined when mergeCommit is null", async () => {
+            ghRespond(() =>
+                JSON.stringify({
+                    number: 42,
+                    title: "feat: add thing",
+                    labels: [],
+                    body: "",
+                    state: "OPEN",
+                    mergeCommit: null,
+                }),
+            );
+
+            const pr = await createGhAdapter().getPullRequest(42);
+
+            expect(pr.merged).toBe(false);
+            expect(pr.mergeSha).toBeUndefined();
+            expect(ghCalls()).toEqual([
+                ["pr", "view", "42", "--json", "number,title,labels,body,state,mergeCommit"],
+            ]);
+        });
+
+        it("leaves mergeSha undefined when mergeCommit is absent", async () => {
+            ghRespond(() =>
+                JSON.stringify({
+                    number: 42,
+                    title: "feat: add thing",
+                    labels: [],
+                    body: "",
+                    state: "OPEN",
+                }),
+            );
+
+            const pr = await createGhAdapter().getPullRequest(42);
+
+            expect(pr.mergeSha).toBeUndefined();
+        });
+    });
+
+    describe("isAncestor", () => {
+        it("resolves true when git merge-base --is-ancestor exits 0", async () => {
+            gitRespond(() => "");
+
+            await expect(createGhAdapter().isAncestor?.("anc123", "desc456")).resolves.toBe(true);
+            expect(gitCalls()).toEqual([["merge-base", "--is-ancestor", "anc123", "desc456"]]);
+        });
+
+        it("resolves false when git merge-base --is-ancestor fails", async () => {
+            gitRespond(() => {
+                throw new Error("exit code 1");
+            });
+
+            await expect(createGhAdapter().isAncestor?.("anc123", "desc456")).resolves.toBe(false);
+            expect(gitCalls()).toEqual([["merge-base", "--is-ancestor", "anc123", "desc456"]]);
+        });
+    });
+
     describe("commitFiles", () => {
         it("commits with the configured git identity", async () => {
             gitRespond((args) => {
