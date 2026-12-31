@@ -2,8 +2,7 @@
 
 ## [5.3.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.3.0)
 
-- [feature](https://github.com/etiquetar/etiquetar/pull/50)
-{commit_msg}
+- [feat: configurable changelog templates for version titles and commit entries (#50)](https://github.com/etiquetar/etiquetar/pull/50)
 
 - Release: [5.3.0](https://github.com/etiquetar/etiquetar/releases/tag/v5.3.0)
 - Dist: dist-5.3.0-dist.tar.gz
