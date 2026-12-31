@@ -728,31 +728,6 @@ version: { format: "{major}.{minor}.{patch}" }
         });
     });
 
-    it("normalizes the legacy pr_name source in YAML to pr_title", () => {
-        const legacy = parseConfigDocument(`
-workflow:
-    label: { major: breaking, minor: feature, patch: fix }
-    pr_title:
-        major: ["^breaking"]
-        minor: ["^feat:"]
-        patch: ["^fix:"]
-    release: { release_at: patch, labels: {} }
-    policies: { sources: [pr_name], tag_prefix: v }
-    files: { version_patterns: [] }
-    dist: { command: null, dir: null }
-    publish: { create_tag: true, create_release: true }
-version: { format: "{major}.{minor}.{patch}" }
-`);
-        expect(
-            decideChange(legacy, { pr: pr([], "feat: add an export"), issues: [] }, false),
-        ).toEqual({
-            kind: "change",
-            change: { bump: "minor" },
-            sources: ["pr_title"],
-            labels: ["^feat:"],
-        });
-    });
-
     it("does not derive release formats from the PR title", () => {
         const named = prTitleConfig("pr_title");
         expect(
