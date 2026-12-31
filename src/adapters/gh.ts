@@ -147,7 +147,15 @@ export function createGhAdapter(): PlatformAdapter {
         async postPrComment(number: number, marker: string, body: string): Promise<void> {
             const existing = (() => {
                 try {
-                    return gh(["pr", "comment", "list", String(number), "--json", "id,body"]);
+                    return gh([
+                        "pr",
+                        "view",
+                        String(number),
+                        "--json",
+                        "comments",
+                        "--jq",
+                        ".comments | map({id: .id, body: .body})",
+                    ]);
                 } catch {
                     return "[]";
                 }
@@ -155,9 +163,16 @@ export function createGhAdapter(): PlatformAdapter {
             const comments = JSON.parse(existing) as Array<{ id: string; body: string }>;
             const found = comments.find((comment) => comment.body.includes(marker));
             if (found) {
-                gh(["pr", "comment", "edit", found.id, "--body-file", "-"], body);
+                gh([
+                    "api",
+                    `repos/{owner}/{repo}/issues/comments/${found.id}`,
+                    "-X",
+                    "PATCH",
+                    "-f",
+                    `body=${body}`,
+                ]);
             } else {
-                gh(["pr", "comment", "add", String(number), "--body-file", "-"], body);
+                gh(["pr", "comment", String(number), "--body-file", "-"], body);
             }
         },
     };

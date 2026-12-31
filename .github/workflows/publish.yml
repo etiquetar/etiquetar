@@ -33,7 +33,10 @@ jobs:
             - name: Apply version from labels
               id: etiquetar
               uses: ./
+              env:
+                  GH_TOKEN: ${{ github.token }}
               with:
+                  dry_run: "true"
                   skip_release: "true"
 
             - name: Set up Node.js
