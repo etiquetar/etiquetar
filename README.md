@@ -225,12 +225,12 @@ there is no commit.
 
 ## Effects and gates
 
-| Effect                                                        | Happens when                                                                                                                                                                                             |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Effect                                                        | Happens when                                                                                                                                                                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bump commit (`chore: release <tag>`, pushed to `origin HEAD`) | `apply_changes` is true, not dry-run, and the staged diff is non-empty. Independent of the `publish` flags below. Requires the release job to be checked out on a branch (see [Triggers and paths](#triggers-and-paths)). |
-| Git tag                                                       | `publish.create_tag` is true and not dry-run. The tag always points at the current `HEAD` (after the optional bump commit). An existing tag at the same SHA is idempotent; at a different SHA it throws. |
-| Dist build/pack + GitHub Release                              | All of: `create_tag` and `create_release` true, not dry-run, and the action's `skip_release` is not `"true"`.                                                                                            |
-| PR comment                                                    | PR check path only, when `pr_comment` is effectively true (single marked comment, updated in place, no version numbers; checklist bullets follow `policies.sources` — see [Triggers and paths](#triggers-and-paths)). |
+| Git tag                                                       | `publish.create_tag` is true and not dry-run. The tag always points at the current `HEAD` (after the optional bump commit). An existing tag at the same SHA is idempotent; at a different SHA it throws.                  |
+| Dist build/pack + GitHub Release                              | All of: `create_tag` and `create_release` true, not dry-run, and the action's `skip_release` is not `"true"`.                                                                                                             |
+| PR comment                                                    | PR check path only, when `pr_comment` is effectively true (single marked comment, updated in place, no version numbers; checklist bullets follow `policies.sources` — see [Triggers and paths](#triggers-and-paths)).     |
 
 Consequences worth knowing:
 
@@ -285,14 +285,14 @@ You do not need to configure a git identity: the action supplies a fallback
 
 ### Triggers and paths
 
-| Event                                                                           | Path                                                                                                                                                           |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pull_request` / `pull_request_target` (open, synchronize, reopened, …)         | Check path: read-only doctor checks when `doctor: "true"`, plus the marked comment when `pr_comment` is enabled. No PR data is fetched and no outputs are set. |
+| Event                                                                           | Path                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pull_request` / `pull_request_target` (open, synchronize, reopened, …)         | Check path: read-only doctor checks when `doctor: "true"`, plus the marked comment when `pr_comment` is enabled. No PR data is fetched and no outputs are set.                                 |
 | `pull_request` / `pull_request_target` with `types: [closed]` and the PR merged | Release path — use this **or** `push`, never both in the same workflow (see below). A bare `pull_request:` trigger uses the default types and excludes `closed`; prefer the `push` path below. |
-| `pull_request` closed without merging                                           | Skipped ("PR closed without merge"); no outputs.                                                                                                               |
-| `push` (use `branches: [main]`)                                                 | Release path for the merged PR found for `HEAD` (or the `pr` input if given).                                                                                  |
-| `workflow_dispatch`                                                             | Release path; the merged PR for `HEAD` is found the same way (or use the `pr` input).                                                                          |
-| Any other event                                                                 | Throws `unsupported GITHUB_EVENT_NAME`.                                                                                                                        |
+| `pull_request` closed without merging                                           | Skipped ("PR closed without merge"); no outputs.                                                                                                                                               |
+| `push` (use `branches: [main]`)                                                 | Release path for the merged PR found for `HEAD` (or the `pr` input if given).                                                                                                                  |
+| `workflow_dispatch`                                                             | Release path; the merged PR for `HEAD` is found the same way (or use the `pr` input).                                                                                                          |
+| Any other event                                                                 | Throws `unsupported GITHUB_EVENT_NAME`.                                                                                                                                                        |
 
 With no event name (local runs), the payload is used as a fallback:
 `refs/heads/main` is a release event and a payload PR is a check event.
