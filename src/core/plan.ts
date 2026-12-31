@@ -78,9 +78,9 @@ function matchSource(
         const labels: string[] = [];
         const conflicts: string[] = [];
         for (const impact of IMPACT_ORDER) {
-            const matched = [
-                ...new Set(prName[impact] ?? []),
-            ].filter((pattern) => new RegExp(pattern, "i").test(signals.pr.title));
+            const matched = [...new Set(prName[impact] ?? [])].filter((pattern) =>
+                new RegExp(pattern, "i").test(signals.pr.title),
+            );
             if (matched.length > 0) {
                 impacts.push(impact);
                 for (const pattern of matched) {

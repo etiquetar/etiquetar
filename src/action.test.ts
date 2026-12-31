@@ -22,7 +22,12 @@ const loadConfig = vi.fn(
         workflow: {
             label: { major: "breaking", minor: "feature", patch: "fix" },
             release: { release_at: null, labels: {} },
-            policies: { sources: ["pr"], tag_prefix: "v", skip_version_label: "skip-version" },
+            pr_name: { major: [], minor: [], patch: [] },
+            policies: {
+                sources: ["pr_labels"],
+                tag_prefix: "v",
+                skip_version_label: "skip-version",
+            },
             files: {
                 version_patterns: [],
                 decision_trace_file: null,
