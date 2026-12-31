@@ -1,14 +1,15 @@
 # etiquetar configuration for this repository.
 #
-# Migration step 0 (observation only): nothing is written, committed, tagged or
-# released. Pull request labels are the decision source; Conventional Commits
-# on the PR title will be added later as a second source.
-#
-# With release_at: patch, a merge without a decision label releases a patch by
+# Release decisions come from pull request labels (pr_labels). With
+# release_at: patch, a merge without a decision label releases a patch by
 # default; only an authorized skip-version label skips it.
 #
-# Artifacts are never committed: the changelog, decision trace, release notes
-# and dist are disabled here and dist (when enabled) is attached to releases only.
+# The release writes the version into package.json and package-lock.json,
+# prepends the CHANGELOG.md entry, builds dist/, and attaches dist/ to the
+# GitHub Release as a tarball. dist/ itself is never committed (see .gitignore).
+#
+# Migration: apply_changes and dry_run below are the go-live switches for the
+# publish workflow. Pre-integration only runs read-only checks.
 
 workflow:
     label:
@@ -24,13 +25,33 @@ workflow:
         skip_version_label: skip-version
     files:
         apply_changes: false
-        version_patterns: []
+        version_patterns:
+            - path: package.json
+              mode: regexp
+              pattern: '"version": "[^"]*"'
+              replacement: '"version": "{version}"'
+              max_matches: 1
+            - path: package-lock.json
+              mode: regexp
+              flags: m
+              pattern: '^    "version": "[^"]*"'
+              replacement: '    "version": "{version}"'
+              max_matches: 1
+            - path: package-lock.json
+              mode: regexp
+              pattern: |-
+                  "name": "@etiquetar/etiquetar",
+                              "version": "[^"]*"
+              replacement: |-
+                  "name": "@etiquetar/etiquetar",
+                              "version": "{version}"
+              max_matches: 1
         decision_trace_file: null
         release_notes_file: null
-        changelog_file: null
+        changelog_file: CHANGELOG.md
     dist:
-        command: null
-        dir: null
+        command: npm run build
+        dir: dist
     publish:
         create_tag: true
         create_release: true
