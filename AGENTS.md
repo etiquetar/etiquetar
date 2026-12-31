@@ -155,26 +155,31 @@
   merging.
 - Do not commit generated output (this repository's tsdown `dist/`,
   `coverage/`) and do not repeat checks in publish lifecycle scripts.
-- `quality.yml` checks formatting and auto-commits to the PR branch; the
-  formatting-commit step runs with `always()` so it commits even when checks
-  fail if formatting changes were recorded (a missing changes file makes
-  the step skip). It checks out `github.sha` so it survives deleted
-  branches and only pushes if the PR branch still exists on origin.
-- `publish.yml` publishes via npm trusted publishing (OIDC). Its `test` job
-  (`check`/`typecheck`/`test`) gates the `publish` job, which runs
-  `etiquetar apply` (bump, changelog, `dist/`, tag and GitHub Release) and then
-  npm publish. Never store tokens in the repository.
-- The action (`action.yml`) is not invoked by this repository's own workflows
-  until it has been tested end-to-end against a consumer repository.
+- Two workflows only:
+    - `quality.yml` (`opened`, `synchronize`, `reopened`, `labeled`, `unlabeled`):
+      `quality` job runs `npm run format` + `etiquetar autocommit`, check,
+      typecheck, test, build, publint, attw, pack --dry-run and manifest validation;
+      `doctor` job fetches tags, runs `etiquetar check --pr N --comment` (doctor,
+      version preview and checklist) and smoke-tests `uses: ./`.
+    - `publish.yml` (`push` to `main`, `workflow_dispatch`): a single `publish`
+      job runs `etiquetar apply` (bump, changelog, `dist/`, tag, GitHub Release)
+      and then npm publish via trusted publishing (OIDC). Tests are not repeated
+      here; they already ran in `quality.yml` on the PR.
+- `main` is protected: squash merges only, linear history, no force push or
+  deletion, and `quality` + `doctor` required (admins may bypass). Bump commits
+  pushed by `etiquetar` need an admin PAT in the `RELEASE_TOKEN` secret, used
+  only as the checkout `token` in `publish.yml`. Never store tokens in the
+  repository.
 
 ## Releases and versioning
 
-- Do not bump the version by hand. The impact comes from the PR labels
-  (`breaking`, `feature`, `fix`; no label releases a patch, see
-  `.github/etiquetar.yml`). Merge with squash: `publish.yml` runs
-  `etiquetar apply`, which commits the bump in `package.json` and
-  `package-lock.json`, prepends `CHANGELOG.md`, tags `v<version>`, creates the
-  GitHub Release with `dist/` attached, and then publishes to npm.
+- Do not bump the version by hand. Impact comes from PR labels (`breaking`,
+  `feature`, `fix`; no label releases a patch, `skip-version` is the
+  owner/admin bypass; see `.github/etiquetar.yml`). Merge with squash:
+  `publish.yml` runs `etiquetar apply`, which commits the bump in
+  `package.json` and `package-lock.json`, prepends `CHANGELOG.md` with the
+  release link and commit messages, tags `v<version>`, creates the GitHub
+  Release with `dist/` attached, and then publishes to npm.
 - Recovery: if npm publish fails after the release, re-run `publish.yml` with
   `workflow_dispatch` on `main`. The bump commit matches no merged PR, so only
   the npm step runs.
