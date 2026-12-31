@@ -8,11 +8,20 @@ const ISSUE_FETCH_CONCURRENCY = 5;
 /** Default label an owner/maintainer may apply to bypass a version change. */
 export const DEFAULT_SKIP_LABEL = "skip-version";
 
+/**
+ * Why a version decision failed: no decision label was found (`missing`),
+ * conflicting decision labels were found (`ambiguous`), or the deciding
+ * label is below the `release_at` minimum (`below-minimum`).
+ */
+export type VersionChangeErrorReason = "missing" | "ambiguous" | "below-minimum";
+
 export class VersionChangeError extends Error {
     override readonly name = "VersionChangeError";
+    readonly reason: VersionChangeErrorReason;
 
-    constructor(message: string) {
+    constructor(message: string, reason: VersionChangeErrorReason = "missing") {
         super(message);
+        this.reason = reason;
     }
 }
 
@@ -49,13 +58,24 @@ function sourceLabels(source: "pr" | "issues", signals: Signals): string[] {
  * Decide a single change from the first source (in policy order) that has at
  * least one impact or release label. A source with more than one impact label,
  * more than one release format label, or both an impact and a format label is
- * ambiguous and throws VersionChangeError (before `release_at` gating, without
- * fallthrough, and regardless of an authorized skip label) listing the source
- * and all conflicting labels. Otherwise the single impact or format label must
+ * ambiguous and throws VersionChangeError with reason `"ambiguous"` (before
+ * `release_at` gating, without fallthrough, and regardless of an authorized
+ * skip label) listing the source and all conflicting labels. Distinct matched
+ * formats are counted (`formats.length`), so two formats sharing one label
+ * value are still ambiguous. Otherwise the single impact or format label must
  * meet the `release_at` minimum impact (no impact label counts as `patch`).
  *
+ * The first source with any decision label is terminal: if its single label
+ * is below `release_at`, this throws VersionChangeError with reason
+ * `"below-minimum"` naming the source, label and minimum instead of falling
+ * through to later sources. Only a source with no decision label is skipped.
+ * When `release_at` is `null`, an impact label never authorizes a release
+ * (reason `"below-minimum"`; only release format labels authorize a release),
+ * while a format label still decides.
+ *
  * With no decision and an authorized skip label, returns `skip`. Otherwise
- * throws VersionChangeError so the owner/maintainer must decide explicitly.
+ * throws VersionChangeError with reason `"missing"` so the owner/maintainer
+ * must decide explicitly.
  */
 export function decideChange(config: Config, signals: Signals, skipAuthorized: boolean): Decision {
     const { label, release, policies } = config.workflow;
@@ -67,7 +87,8 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
     const releaseLabels = Object.fromEntries(
         Object.entries(release.labels).map(([format, name]) => [format, name.toLowerCase()]),
     );
-    const minimum = IMPACT_ORDER.indexOf(release.release_at ?? "patch");
+    const minimum =
+        release.release_at === null ? null : IMPACT_ORDER.indexOf(release.release_at);
 
     for (const source of policies.sources) {
         const labels = sourceLabels(source, signals);
@@ -78,24 +99,46 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
         const formats = Object.keys(releaseLabels).filter((format) =>
             labels.includes(releaseLabels[format]),
         );
+        if (impacts.length + formats.length === 0) {
+            continue;
+        }
         const impactHits = impacts.map((impact) => impactLabels[impact]);
-        const formatHits = [...new Set(formats.map((format) => releaseLabels[format]))];
-        if (impactHits.length + formatHits.length > 1) {
+        const formatHits = formats.map((format) => releaseLabels[format]);
+        if (impacts.length + formats.length > 1) {
             const conflicts = [...new Set([...impactHits, ...formatHits])];
             throw new VersionChangeError(
                 `ambiguous version labels in source '${source}': ${conflicts.join(", ")}`,
+                "ambiguous",
             );
         }
         const impact = impacts[0];
-        const impactRank = IMPACT_ORDER.indexOf(impact ?? "patch");
-        if (impactRank < minimum) {
-            continue;
-        }
         if (impact) {
+            const hit = impactLabels[impact];
+            if (release.release_at === null) {
+                throw new VersionChangeError(
+                    `version label in source '${source}': '${hit}' is below the release_at minimum 'null': ` +
+                        `when release_at is null, only release format labels authorize a release`,
+                    "below-minimum",
+                );
+            }
+            if (minimum !== null && IMPACT_ORDER.indexOf(impact) < minimum) {
+                throw new VersionChangeError(
+                    `version label in source '${source}': '${hit}' is below the release_at minimum '${release.release_at}'`,
+                    "below-minimum",
+                );
+            }
             return { kind: "change", change: { bump: impact }, sources: [source], labels };
         }
-        if (formats[0]) {
-            return { kind: "change", change: { format: formats[0] }, sources: [source], labels };
+        const format = formats[0];
+        if (format) {
+            const hit = releaseLabels[format];
+            if (minimum !== null && IMPACT_ORDER.indexOf("patch") < minimum) {
+                throw new VersionChangeError(
+                    `version label in source '${source}': '${hit}' is below the release_at minimum '${release.release_at}'`,
+                    "below-minimum",
+                );
+            }
+            return { kind: "change", change: { format }, sources: [source], labels };
         }
     }
 
@@ -106,6 +149,7 @@ export function decideChange(config: Config, signals: Signals, skipAuthorized: b
     throw new VersionChangeError(
         `no impact or release label found in sources: ${policies.sources.join(", ")}. ` +
             `An owner or maintainer may add the '${skipLabel}' label to bypass versioning.`,
+        "missing",
     );
 }
 
