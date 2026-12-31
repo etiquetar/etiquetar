@@ -55,6 +55,9 @@ async function main(): Promise<void> {
         }
     }
     const action = String(event.action ?? "apply");
+    if (action === "closed" && pr?.merged !== true) {
+        return;
+    }
     const doctorFlag = input("DOCTOR") === "true";
     const dryRun = input("DRY_RUN") ? input("DRY_RUN") === "true" : undefined;
     const prComment = input("PR_COMMENT") ? input("PR_COMMENT") === "true" : undefined;
